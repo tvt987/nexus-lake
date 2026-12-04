@@ -24,6 +24,10 @@ import {
 } from './engine/storageIdb';
 import { LocalSemanticVectorIndex } from './engine/vectorIndex';
 import {
+  WORKSPACE_TAB_ORDER,
+  resolveLakehouseShortcut,
+} from './engine/studioMotion';
+import {
   ENTERPRISE_SAMPLE_CATALOG,
   generateEnterpriseSampleDataset,
 } from './engines/ingestionEngine';
@@ -141,6 +145,9 @@ export function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('workbench');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
+  const [stagePaused, setStagePaused] = useState(false);
+  const [stageResetTick, setStageResetTick] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [rowScale, setRowScale] = useState<number>(INITIAL_ROWS);
   const [isLoadingScale, setIsLoadingScale] = useState<boolean>(true);
@@ -428,20 +435,54 @@ export function App() {
     };
   }, [cdcTelemetry.isStreaming, isLoadingScale]);
 
-  // Global CMD+K / Ctrl+K listener
+  // Global CMD+K / Ctrl+K + Wave 9 VIP Pro Studio Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
+        return;
       }
-      if (e.key === 'Escape' && licenseOpen) {
-        setLicenseOpen(false);
+
+      const action = resolveLakehouseShortcut(e);
+      if (!action) return;
+
+      switch (action.type) {
+        case 'select_tab': {
+          const nextTab = WORKSPACE_TAB_ORDER[action.index];
+          if (nextTab) {
+            e.preventDefault();
+            setActiveTab(nextTab);
+          }
+          break;
+        }
+        case 'toggle_play_pause':
+          e.preventDefault();
+          setStagePaused((p) => !p);
+          break;
+        case 'reset_view':
+          e.preventDefault();
+          setStageResetTick((n) => n + 1);
+          setActiveBrushBounds(null);
+          break;
+        case 'toggle_locale':
+          e.preventDefault();
+          setLocale((l) => (l === 'en' ? 'vi' : 'en'));
+          break;
+        case 'toggle_help':
+          e.preventDefault();
+          setShortcutsOpen((v) => !v);
+          break;
+        case 'close_overlays':
+          setShortcutsOpen(false);
+          if (licenseOpen) setLicenseOpen(false);
+          if (cmdOpen) setCmdOpen(false);
+          break;
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [licenseOpen]);
+  }, [cmdOpen, licenseOpen]);
 
   const handleToggleCdcStream = useCallback(() => {
     setCdcTelemetry((prev) => ({
@@ -785,6 +826,8 @@ export function App() {
         onToggleLocale={() => setLocale((l) => (l === 'en' ? 'vi' : 'en'))}
         onOpenCommandPalette={() => setCmdOpen(true)}
         onOpenEnterpriseLicense={() => setLicenseOpen(true)}
+        onToggleShortcutsHelp={() => setShortcutsOpen((v) => !v)}
+        shortcutsOpen={shortcutsOpen}
       />
 
       <div className="flex-1 flex flex-col-reverse lg:flex-row min-h-0">
@@ -830,6 +873,9 @@ export function App() {
                   locale={locale}
                   theme={theme}
                   rowScale={rowScale}
+                  isPaused={stagePaused}
+                  onTogglePause={() => setStagePaused((p) => !p)}
+                  resetSignal={stageResetTick}
                   onRunSqlInNotebook={(brushSql, title) => {
                     void handleRunOnActiveCell(brushSql, 'brush', title, 'grid');
                   }}
@@ -1027,6 +1073,46 @@ export function App() {
         onSwitchRowScale={(r) => void handleRowScaleChange(r)}
         onOpenEnterpriseLicense={() => setLicenseOpen(true)}
       />
+
+      {shortcutsOpen && (
+        <aside
+          role="dialog"
+          aria-label={locale === 'vi' ? 'Phím tắt Nexus Lake' : 'Nexus Lake Studio Shortcuts'}
+          data-testid="studio-shortcut-legend"
+          className="fixed bottom-4 right-4 z-50 w-[300px] max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 text-[var(--text-primary)] shadow-xl backdrop-blur-md p-3.5"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 mb-2 nexus-hairline-b">
+            <span className="font-mono-tech text-[11px] font-bold uppercase tracking-wider text-[var(--accent-signal)]">
+              {locale === 'vi' ? 'Phím tắt Studio' : 'Studio Shortcuts'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              aria-label="Close shortcuts legend"
+              className="font-mono-tech text-xs px-1.5 py-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              ESC
+            </button>
+          </div>
+          <div className="space-y-1.5 text-xs">
+            {[
+              ['1 - 7', locale === 'vi' ? 'Chuyển tab không gian làm việc' : 'Switch Workspace Tabs'],
+              ['Space', locale === 'vi' ? 'Tạm dừng / Chạy sân khấu OLAP' : 'Pause / Resume OLAP Stage'],
+              ['R', locale === 'vi' ? 'Đặt lại góc quay 3D & Lasso' : 'Reset 3D Cube & Lasso Brush'],
+              ['L', locale === 'vi' ? 'Đổi ngôn ngữ EN / VI' : 'Toggle EN / VI Locale'],
+              ['Ctrl+K', locale === 'vi' ? 'Bảng lệnh nhanh' : 'Open Command Palette'],
+              ['?', locale === 'vi' ? 'Hiện / Ẩn bảng phím tắt' : 'Toggle Shortcut Legend'],
+            ].map(([k, desc]) => (
+              <div key={k} className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">{desc}</span>
+                <kbd className="font-mono-tech text-[10px] font-semibold px-1.5 py-0.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--accent-cyan)] shrink-0">
+                  {k}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
 
       {licenseOpen && (
         <Suspense fallback={null}>

@@ -40,6 +40,8 @@ interface TopBarProps {
   onToggleLocale: () => void;
   onOpenCommandPalette: () => void;
   onOpenEnterpriseLicense: () => void;
+  onToggleShortcutsHelp?: () => void;
+  shortcutsOpen?: boolean;
 }
 
 const SCALES = [100_000, 250_000, 500_000];
@@ -60,6 +62,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleLocale,
   onOpenCommandPalette,
   onOpenEnterpriseLicense,
+  onToggleShortcutsHelp,
+  shortcutsOpen,
 }) => {
   const navItems: {
     id: WorkspaceTab;
@@ -275,6 +279,24 @@ export const TopBar: React.FC<TopBarProps> = ({
             K
           </kbd>
         </button>
+
+        {/* Studio Shortcuts (?) Trigger */}
+        {onToggleShortcutsHelp && (
+          <button
+            type="button"
+            data-testid="shortcut-legend-toggle-btn"
+            onClick={onToggleShortcutsHelp}
+            aria-label="Keyboard shortcuts (?)"
+            title={locale === 'vi' ? 'Phím tắt Studio (?)' : 'Studio Shortcuts (?)'}
+            className={`hidden md:flex items-center justify-center w-6 h-6 rounded-md border font-mono-tech text-[10.5px] font-bold transition-colors cursor-pointer ${
+              shortcutsOpen
+                ? 'border-[var(--accent-signal)] bg-[var(--accent-signal)] text-white'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            ?
+          </button>
+        )}
 
         {/* EN / VI Toggle */}
         <button

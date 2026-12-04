@@ -10,6 +10,7 @@ import {
   Flame,
   GitBranch,
   Lasso,
+  Pause,
   Play,
   RotateCcw,
   ShieldAlert,
@@ -42,6 +43,12 @@ import {
   type OlapPolygonPoint,
   type OlapStageMode,
 } from '../engines/olapBrushPipelineEngine';
+import {
+  computeDampFactor,
+  createFpsTelemetryTracker,
+  formatFpsTelemetry,
+  shouldRunRafLoop,
+} from '../engine/studioMotion';
 import type { Locale, ThemeMode } from '../types/lakehouse';
 
 export interface InteractiveOlapStageProps {
@@ -49,6 +56,9 @@ export interface InteractiveOlapStageProps {
   theme: ThemeMode;
   rowScale: number;
   onRunSqlInNotebook: (sql: string, title: string) => void;
+  isPaused?: boolean;
+  onTogglePause?: () => void;
+  resetSignal?: number;
 }
 
 interface RibbonParticle {
@@ -166,7 +176,25 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
   locale,
   rowScale,
   onRunSqlInNotebook,
+  isPaused: externalPaused,
+  onTogglePause,
+  resetSignal = 0,
 }) => {
+  const [internalPaused, setInternalPaused] = useState(false);
+  const isPaused = externalPaused ?? internalPaused;
+  const handleTogglePause = useCallback(() => {
+    if (onTogglePause) {
+      onTogglePause();
+    } else {
+      setInternalPaused((p) => !p);
+    }
+  }, [onTogglePause]);
+  const pausedRef = useRef(isPaused);
+  pausedRef.current = isPaused;
+  const fpsPillRef = useRef<HTMLSpanElement>(null);
+  const ribbonSyncRef = useRef<(() => void) | null>(null);
+  const stageSyncRef = useRef<(() => void) | null>(null);
+
   const [stageMode, setStageMode] = useState<OlapStageMode>('scatter2d');
   const [lassoTool, setLassoTool] = useState<'box' | 'polygon'>('box');
   const [activeBox, setActiveBox] = useState<OlapLassoBox | null>(null);
@@ -380,7 +408,18 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     }
 
     let rafId = 0;
-    let lastTs = performance.now();
+    let lastTs = 0;
+    let isDocHidden = typeof document !== 'undefined' ? document.hidden : false;
+    let isRibbonVisible = true;
+    const reducedMotionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = reducedMotionQuery?.matches ?? false;
+    const onReducedMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotion = ev.matches;
+    };
+    reducedMotionQuery?.addEventListener?.('change', onReducedMotionChange);
 
     const syncRibbonSize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -397,9 +436,10 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncRibbonSize) : null;
     ro?.observe(canvas);
 
-    const drawRibbon = (now: number) => {
+    const paintRibbon = (now: number, advanceClock: boolean) => {
       const dpr = syncRibbonSize();
-      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      const rawDt = !advanceClock || lastTs === 0 ? 0 : Math.min((now - lastTs) / 1000, 0.05);
+      const dt = reducedMotion ? rawDt * 0.25 : rawDt;
       lastTs = now;
 
       const w = canvas.width;
@@ -624,13 +664,61 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         ctx.font = `600 ${(compact ? 7.2 : 8.8) * dpr}px "JetBrains Mono", monospace`;
         ctx.fillText(nd.sub, left + (compact ? 6 : 8) * dpr, top + 24.5 * dpr);
       }
+    };
 
+    const drawRibbon = (now: number) => {
+      if (!shouldRunRafLoop(isDocHidden, isRibbonVisible, pausedRef.current)) {
+        rafId = 0;
+        return;
+      }
+      paintRibbon(now, true);
       rafId = requestAnimationFrame(drawRibbon);
     };
 
-    rafId = requestAnimationFrame(drawRibbon);
+    const syncRibbonLoop = () => {
+      if (shouldRunRafLoop(isDocHidden, isRibbonVisible, pausedRef.current)) {
+        if (!rafId) {
+          lastTs = 0;
+          rafId = requestAnimationFrame(drawRibbon);
+        }
+      } else {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        lastTs = 0;
+        paintRibbon(performance.now(), false);
+      }
+    };
+
+    ribbonSyncRef.current = syncRibbonLoop;
+
+    const onVisibilityChange = () => {
+      isDocHidden = document.hidden;
+      syncRibbonLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isRibbonVisible = entries[0]?.isIntersecting ?? true;
+              syncRibbonLoop();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    io?.observe(canvas);
+
+    paintRibbon(performance.now(), false);
+    syncRibbonLoop();
     return () => {
+      ribbonSyncRef.current = null;
       cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      io?.disconnect();
+      reducedMotionQuery?.removeEventListener?.('change', onReducedMotionChange);
       ro?.disconnect();
     };
   }, []);
@@ -682,11 +770,30 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
   const cubeLivePitchRef = useRef(cubeCamera.pitch);
   const cubeLiveZoomRef = useRef(cubeCamera.zoom);
 
+  const cubeTargetYawRef = useRef(cubeCamera.yaw);
+  const cubeTargetPitchRef = useRef(cubeCamera.pitch);
+  const cubeTargetZoomRef = useRef(cubeCamera.zoom);
+
   useEffect(() => {
-    cubeLiveYawRef.current = cubeCamera.yaw;
-    cubeLivePitchRef.current = cubeCamera.pitch;
-    cubeLiveZoomRef.current = cubeCamera.zoom;
+    cubeTargetYawRef.current = cubeCamera.yaw;
+    cubeTargetPitchRef.current = cubeCamera.pitch;
+    cubeTargetZoomRef.current = cubeCamera.zoom;
   }, [cubeCamera]);
+
+  useEffect(() => {
+    if (resetSignal > 0) {
+      const def = createDefaultCubeCamera();
+      setCubeCamera(def);
+      setActiveBox(null);
+      setActivePolygon(null);
+      setDragBrush(null);
+    }
+  }, [resetSignal]);
+
+  useEffect(() => {
+    ribbonSyncRef.current?.();
+    stageSyncRef.current?.();
+  }, [isPaused]);
 
   useEffect(() => {
     const canvas = stageCanvasRef.current;
@@ -695,7 +802,24 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     if (!ctx) return;
 
     let rafId = 0;
-    let lastTs = performance.now();
+    let lastTs = 0;
+    let isDocHidden = typeof document !== 'undefined' ? document.hidden : false;
+    let isStageVisible = true;
+    const reducedMotionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = reducedMotionQuery?.matches ?? false;
+    const onReducedMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotion = ev.matches;
+    };
+    reducedMotionQuery?.addEventListener?.('change', onReducedMotionChange);
+    const fpsTracker = createFpsTelemetryTracker(500);
+    const setFpsPill = (text: string) => {
+      if (fpsPillRef.current && fpsPillRef.current.textContent !== text) {
+        fpsPillRef.current.textContent = text;
+      }
+    };
 
     const syncStageSize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1053,8 +1177,18 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       const idx = indexRef.current!;
       const st = stateRefs.current;
 
-      if (st.autoOrbit && !orbitDragRef.current.active) {
-        cubeLiveYawRef.current += dt * 0.22;
+      if (st.autoOrbit && !orbitDragRef.current.active && !reducedMotion) {
+        cubeTargetYawRef.current += dt * 0.22;
+      }
+      if (!orbitDragRef.current.active) {
+        const damp = computeDampFactor(6.5, Math.max(dt, 1 / 120));
+        cubeLiveYawRef.current += (cubeTargetYawRef.current - cubeLiveYawRef.current) * damp;
+        cubeLivePitchRef.current += (cubeTargetPitchRef.current - cubeLivePitchRef.current) * damp;
+        cubeLiveZoomRef.current += (cubeTargetZoomRef.current - cubeLiveZoomRef.current) * damp;
+      } else {
+        cubeTargetYawRef.current = cubeLiveYawRef.current;
+        cubeTargetPitchRef.current = cubeLivePitchRef.current;
+        cubeTargetZoomRef.current = cubeLiveZoomRef.current;
       }
 
       const cam: Cube3dCamera = {
@@ -1554,9 +1688,9 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       }
     };
 
-    const renderLoop = (now: number) => {
+    const paintStage = (now: number, advanceClock: boolean) => {
       const dpr = syncStageSize();
-      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      const dt = !advanceClock || lastTs === 0 ? 0 : Math.min((now - lastTs) / 1000, 0.05);
       lastTs = now;
       const w = canvas.width;
       const h = canvas.height;
@@ -1570,12 +1704,70 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         drawFullMedallionStage(w, h, dpr, now);
       }
 
+      if (advanceClock) {
+        const sample = fpsTracker.sample(now);
+        if (sample) {
+          setFpsPill(sample.label);
+        }
+      }
+    };
+
+    const renderLoop = (now: number) => {
+      if (!shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current)) {
+        rafId = 0;
+        return;
+      }
+      paintStage(now, true);
       rafId = requestAnimationFrame(renderLoop);
     };
 
-    rafId = requestAnimationFrame(renderLoop);
+    const syncStageLoop = () => {
+      if (shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current)) {
+        if (!rafId) {
+          lastTs = 0;
+          fpsTracker.reset();
+          rafId = requestAnimationFrame(renderLoop);
+        }
+      } else {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        lastTs = 0;
+        fpsTracker.reset();
+        paintStage(performance.now(), false);
+        setFpsPill(formatFpsTelemetry(0, 0, true));
+      }
+    };
+
+    stageSyncRef.current = syncStageLoop;
+
+    const onVisibilityChange = () => {
+      isDocHidden = document.hidden;
+      syncStageLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isStageVisible = entries[0]?.isIntersecting ?? true;
+              syncStageLoop();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    io?.observe(canvas);
+
+    paintStage(performance.now(), false);
+    syncStageLoop();
     return () => {
+      stageSyncRef.current = null;
       cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      io?.disconnect();
+      reducedMotionQuery?.removeEventListener?.('change', onReducedMotionChange);
       ro?.disconnect();
     };
   }, []);
@@ -1770,6 +1962,29 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
           >
             {totalPointsNow.toLocaleString()} PTS · {selectionResult.queryTimeMs.toFixed(1)}ms INDEX
           </span>
+          <span
+            data-testid="olap-fps-pill"
+            aria-live="off"
+            className="inline-flex items-center gap-1 font-mono-tech text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-[var(--accent-cyan)] tabular-nums"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isPaused ? 'bg-[var(--accent-amber)]' : 'bg-[var(--accent-emerald)]'
+              }`}
+            />
+            <span ref={fpsPillRef}>60 FPS · 16.7ms</span>
+          </span>
+          <button
+            type="button"
+            data-testid="olap-play-pause-btn"
+            onClick={handleTogglePause}
+            aria-label={isPaused ? 'Resume live OLAP stage' : 'Pause live OLAP stage'}
+            title={isPaused ? 'Resume (Space)' : 'Pause (Space)'}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-inset)] hover:border-[var(--border-strong)] font-mono-tech text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            {isPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+            <span className="hidden sm:inline">{isPaused ? 'RESUME' : 'PAUSE'}</span>
+          </button>
         </div>
 
         {/* 3-Way Interactive Mode Switcher */}

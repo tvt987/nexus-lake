@@ -15,6 +15,11 @@ import {
   screenRectToBrushBounds,
 } from '../engine/brushToSql';
 import { REGIONS } from '../engine/dataGenerator';
+import {
+  createFpsTelemetryTracker,
+  formatFpsTelemetry,
+  shouldRunRafLoop,
+} from '../engine/studioMotion';
 import { ANOMALY_COMPUTE_WGSL, ANOMALY_RENDER_WGSL } from '../engine/wgslShaders';
 import type {
   BrushSelectionBounds,
@@ -131,6 +136,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const plotWrapRef = useRef<HTMLDivElement>(null);
+  const fpsPillRef = useRef<HTMLSpanElement>(null);
   const [filter, setFilter] = useState<GpuFilterState>({
     riskThreshold: 0.0,
     regionMask: 0b11111,
@@ -478,15 +484,46 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 
       const compileMs = Number((performance.now() - compileStart).toFixed(1));
       let lastFpsStamp = performance.now();
+      let lastFrameMs = 0;
       let frameCounter = 0;
       let currentFps = 60;
       let lastFilterHash = '';
       let lastRenderHash = '';
       let uploadedVersion = datasetVersionRef.current;
       let cachedCounts = computeVisibleCounts(initialDs, filterRef.current);
+      let isDocHidden = typeof document !== 'undefined' ? document.hidden : false;
+      let isStageVisible = true;
+      const reducedMotionQuery =
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+          ? window.matchMedia('(prefers-reduced-motion: reduce)')
+          : null;
+      let reducedMotion = reducedMotionQuery?.matches ?? false;
+      const onReducedMotionChange = (ev: MediaQueryListEvent) => {
+        reducedMotion = ev.matches;
+      };
+      reducedMotionQuery?.addEventListener?.('change', onReducedMotionChange);
+      const fpsTracker = createFpsTelemetryTracker(500);
+      const updateFpsPill = (text: string) => {
+        if (fpsPillRef.current && fpsPillRef.current.textContent !== text) {
+          fpsPillRef.current.textContent = text;
+        }
+      };
 
-      const renderFrame = () => {
-        if (disposed) return;
+      const renderFrame = (nowMs: number) => {
+        if (disposed || !shouldRunRafLoop(isDocHidden, isStageVisible, false)) {
+          rafId = 0;
+          return;
+        }
+        const dtSec = lastFrameMs === 0 ? 0 : Math.min((nowMs - lastFrameMs) / 1000, 0.05);
+        lastFrameMs = nowMs;
+        void dtSec;
+        void reducedMotion;
+
+        const fpsSample = fpsTracker.sample(nowMs);
+        if (fpsSample) {
+          updateFpsPill(fpsSample.label);
+        }
+
         const f = filterRef.current;
         const ds = datasetRef.current;
         const isDark = themeRef.current === 'dark';
@@ -640,7 +677,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         const frameTimeMs = Number((performance.now() - frameStart).toFixed(2));
         frameCounter += 1;
         const now = performance.now();
-        if (now - lastFpsStamp >= 250 || frameCounter === 1) {
+        if (now - lastFpsStamp >= 500 || frameCounter === 1) {
           currentFps =
             frameTimeMs > 0 ? Math.min(120, Math.max(30, Math.round(1000 / Math.max(8, frameTimeMs)))) : 60;
           frameCounter = 0;
@@ -659,6 +696,49 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         rafId = requestAnimationFrame(renderFrame);
       };
 
+      const syncLoopState = () => {
+        if (disposed) return;
+        if (shouldRunRafLoop(isDocHidden, isStageVisible, false)) {
+          if (!rafId) {
+            lastFrameMs = 0;
+            fpsTracker.reset();
+            rafId = requestAnimationFrame(renderFrame);
+          }
+        } else {
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+          lastFrameMs = 0;
+          fpsTracker.reset();
+          updateFpsPill(formatFpsTelemetry(0, 0, true));
+        }
+      };
+
+      const onVisibilityChange = () => {
+        isDocHidden = document.hidden;
+        syncLoopState();
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+
+      const intersectionObserver =
+        typeof IntersectionObserver !== 'undefined'
+          ? new IntersectionObserver(
+              (entries) => {
+                isStageVisible = entries[0]?.isIntersecting ?? true;
+                syncLoopState();
+              },
+              { threshold: 0.05 },
+            )
+          : null;
+      intersectionObserver?.observe(canvas);
+
+      cleanupListeners = () => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        intersectionObserver?.disconnect();
+        reducedMotionQuery?.removeEventListener?.('change', onReducedMotionChange);
+      };
+
       setTelemetry({
         renderer: rendererMode,
         fps: 60,
@@ -669,15 +749,18 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         shaderCompileMs: compileMs,
       });
 
-      rafId = requestAnimationFrame(renderFrame);
+      syncLoopState();
     };
 
+    let cleanupListeners: (() => void) | null = null;
     void initPipeline();
 
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      cleanupListeners?.();
       resizeObserver?.disconnect();
+      if (gl && glVao) gl.deleteVertexArray(glVao);
       if (gl && glBuffer) gl.deleteBuffer(glBuffer);
       if (gl && glProgram) gl.deleteProgram(glProgram);
       if (webgpuState) {
@@ -779,8 +862,12 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 
         <div className="flex items-center gap-2">
           <div className="hidden sm:flex items-center gap-2 font-mono-tech text-[10px] text-[var(--text-muted)]">
-            <span>
-              <strong className="text-[var(--accent-emerald)]">{telemetry.fps}</strong> FPS
+            <span
+              data-testid="webgpu-fps-pill"
+              aria-live="off"
+              className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-[var(--accent-emerald)] tabular-nums"
+            >
+              <span ref={fpsPillRef}>60 FPS · 16.7ms</span>
             </span>
             <span>
               VIS:{' '}
