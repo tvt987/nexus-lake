@@ -259,7 +259,7 @@ export const COPY: Record<Locale, CopyDict> = {
     lineageRefreshAll: 'Làm Mới Toàn Bộ Tầng',
     costInspectorTitle: 'LÀM MỚI MATERIALIZED VIEW & CHI PHÍ TRUY VẤN',
     qualityTitle: 'HỢP ĐỒNG CHẤT LƯỢNG DỮ LIỆU & SLA ĐỘ TƯƠI',
-    themeDaylight: 'Daylight',
-    themeObsidian: 'Obsidian',
+    themeDaylight: 'Nền Sáng',
+    themeObsidian: 'Nền Tối',
   },
 };

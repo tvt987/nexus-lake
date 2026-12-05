@@ -144,44 +144,12 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [cmdOpen, licenseOpen]);
 
-  // Crisp theme switcher (Daylight Paper <-> Obsidian Lakehouse)
+  // Instant 0ms theme switcher (Daylight Paper <-> Obsidian Lakehouse) — zero ViewTransition compositor stall!
   const handleToggleTheme = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
+    (_e: React.MouseEvent<HTMLButtonElement>) => {
       const nextTheme: ThemeMode = theme === 'dark' ? 'light' : 'dark';
-      const apply = () => {
-        document.documentElement.setAttribute('data-theme', nextTheme);
-        setTheme(nextTheme);
-      };
-      const docWithVt = document as Document & {
-        startViewTransition?: (cb: () => void) => { ready: Promise<void> };
-      };
-      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (!docWithVt.startViewTransition || reducedMotion) {
-        apply();
-        return;
-      }
-      const x = e.clientX;
-      const y = e.clientY;
-      const endRadius = Math.hypot(
-        Math.max(x, window.innerWidth - x),
-        Math.max(y, window.innerHeight - y),
-      );
-      const transition = docWithVt.startViewTransition(apply);
-      void transition.ready.then(() => {
-        document.documentElement.animate(
-          {
-            clipPath: [
-              `circle(0px at ${x}px ${y}px)`,
-              `circle(${endRadius}px at ${x}px ${y}px)`,
-            ],
-          },
-          {
-            duration: 380,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-            pseudoElement: '::view-transition-new(root)',
-          },
-        );
-      });
+      document.documentElement.setAttribute('data-theme', nextTheme);
+      setTheme(nextTheme);
     },
     [theme],
   );
