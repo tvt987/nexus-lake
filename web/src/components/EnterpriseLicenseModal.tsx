@@ -66,7 +66,7 @@ export const EnterpriseLicenseModal: React.FC<EnterpriseLicenseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3 sm:p-4 overflow-y-auto scroll-contain"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

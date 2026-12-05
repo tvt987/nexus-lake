@@ -17,7 +17,7 @@ export type OlapRegionCode = (typeof OLAP_REGIONS)[number];
 export const OLAP_TIERS = ['Enterprise', 'Mid-Market', 'Growth'] as const;
 export type OlapTierCode = (typeof OLAP_TIERS)[number];
 
-export type OlapStageMode = 'scatter2d' | 'cube3d' | 'medallion';
+export type OlapStageMode = 'scatter2d' | 'cube3d' | 'parquet' | 'medallion';
 
 export const MAX_OLAP_LATENCY_MS = 1000;
 export const MAX_OLAP_REVENUE_USD = 6500;

@@ -22,6 +22,15 @@ from .quality_contracts import (
     QualityContractEvalResponse,
     evaluate_quality_contracts,
 )
+from .olap_engine import (
+    DEFAULT_PARQUET_ROW_GROUPS,
+    Histogram500kRequest,
+    ParquetPruningRequest,
+    compute_iceberg_snapshot_diff,
+    evaluate_parquet_zorder_pruning,
+    generate_deterministic_500k_column,
+    run_olap_histogram_f32,
+)
 
 
 class SqlExecuteRequest(BaseModel):
@@ -261,6 +270,34 @@ def create_app(db_path: str | None = None) -> FastAPI:
         payload: QualityContractEvalRequest,
     ) -> QualityContractEvalResponse:
         return evaluate_quality_contracts(payload)
+
+    @app.post("/api/v1/olap/parquet-pruning", tags=["OLAP Lakehouse"])
+    def post_parquet_pruning(payload: ParquetPruningRequest) -> dict[str, Any]:
+        return evaluate_parquet_zorder_pruning(
+            DEFAULT_PARQUET_ROW_GROUPS,
+            payload.min_latency_ms,
+            payload.max_latency_ms,
+            payload.min_revenue_usd,
+            payload.max_revenue_usd,
+        )
+
+    @app.post("/api/v1/olap/histogram-500k", tags=["OLAP Lakehouse"])
+    def post_histogram_500k(payload: Histogram500kRequest) -> dict[str, Any]:
+        rows = generate_deterministic_500k_column(payload.row_count, payload.seed)
+        return run_olap_histogram_f32(
+            rows,
+            min_val=payload.min_val,
+            max_val=payload.max_val,
+            bin_count=payload.bin_count,
+        )
+
+    @app.post("/api/v1/olap/iceberg-diff", tags=["OLAP Lakehouse"])
+    def post_iceberg_diff(payload: dict[str, Any]) -> dict[str, Any]:
+        if "from_snapshot" not in payload or "to_snapshot" not in payload:
+            raise HTTPException(
+                status_code=400, detail="Both 'from_snapshot' and 'to_snapshot' are required."
+            )
+        return compute_iceberg_snapshot_diff(payload["from_snapshot"], payload["to_snapshot"])
 
     return app
 

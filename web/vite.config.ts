@@ -5,14 +5,14 @@ import tailwindcss from '@tailwindcss/vite';
 /**
  * Replaces apache-arrow's runtime `new Function(...)` switch generator in
  * `builder/valid.mjs` with a 100% CSP-compliant pure-JS Set closure so strict
- * Content-Security-Policy (without 'unsafe-eval') executes cleanly.
+ * Content-Security-Policy (without JS 'unsafe-eval') executes cleanly.
  */
 function cspSafeApacheArrowPlugin(): Plugin {
   return {
     name: 'csp-safe-apache-arrow',
     enforce: 'pre',
     transform(_code, id) {
-      const normalized = id.replace(/\\/g, '/');
+      const normalized = id.split('\\').join('/');
       if (normalized.endsWith('apache-arrow/builder/valid.mjs')) {
         return {
           code: `export function createIsValidFunction(nullValues) {
@@ -49,35 +49,63 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          const normalized = id.replace(/\\/g, '/');
+          const normalized = id.split('\\').join('/');
           if (
+            normalized.includes('preload-helper') ||
+            normalized.includes('commonjsHelpers') ||
             normalized.includes('node_modules/react/') ||
             normalized.includes('node_modules/react-dom/') ||
             normalized.includes('node_modules/scheduler/')
           ) {
             return 'react';
           }
-          if (normalized.includes('node_modules/@duckdb/duckdb-wasm')) {
-            return 'duckdb';
-          }
-          if (normalized.includes('node_modules/apache-arrow')) {
-            return 'arrow';
-          }
-          if (normalized.includes('node_modules/@tanstack/')) {
-            return 'table';
-          }
-          if (normalized.includes('node_modules/yjs') || normalized.includes('node_modules/lib0')) {
-            return 'crdt';
-          }
           if (normalized.includes('node_modules/lucide-react')) {
             return 'icons';
           }
+          if (normalized.includes('node_modules/@duckdb/duckdb-wasm')) {
+            return 'vendor-duckdb';
+          }
+          if (normalized.includes('node_modules/apache-arrow')) {
+            return 'vendor-arrow';
+          }
+          if (normalized.includes('node_modules/@tanstack/')) {
+            return 'vendor-table';
+          }
           if (
-            (normalized.includes('/src/engine/') || normalized.includes('/src/engines/')) &&
-            !normalized.includes('dataQualityEngine') &&
-            !normalized.includes('olapBrushPipelineEngine')
+            normalized.includes('/src/components/InteractiveOlapStage') ||
+            normalized.includes('/src/engines/olapBrushPipelineEngine') ||
+            normalized.includes('/src/engines/parquetIcebergEngine') ||
+            normalized.includes('/src/engine/olapHistogramCompute') ||
+            normalized.includes('/src/engine/wgslShaders')
           ) {
-            return 'engines';
+            return 'olap-hero';
+          }
+          if (
+            normalized.includes('node_modules/yjs') ||
+            normalized.includes('node_modules/lib0') ||
+            normalized.includes('/src/components/WorkbenchDeepDeck') ||
+            normalized.includes('/src/components/SidebarCatalog') ||
+            normalized.includes('/src/components/NlToSqlBar') ||
+            normalized.includes('/src/components/SqlNotebookPanel') ||
+            normalized.includes('/src/components/VirtualResultsTable') ||
+            normalized.includes('/src/components/AutoChartPanel') ||
+            normalized.includes('/src/components/PivotMatrixPanel') ||
+            normalized.includes('/src/components/QueryPlanPanel') ||
+            normalized.includes('/src/components/CdcLiveStrip') ||
+            normalized.includes('/src/components/CommandPalette') ||
+            normalized.includes('/src/components/WebGpuAnomalyCanvas') ||
+            normalized.includes('/src/components/AguiCopilotDock') ||
+            normalized.includes('/src/components/DataQualityContractLab') ||
+            normalized.includes('/src/components/SchemaLineageView') ||
+            normalized.includes('/src/components/DataIngestStudio') ||
+            normalized.includes('/src/components/CohortHeatmapPanel') ||
+            normalized.includes('/src/components/CrdtMultiplayerLab') ||
+            normalized.includes('/src/components/ArchitectureInspector') ||
+            normalized.includes('/src/components/EnterpriseLicenseModal') ||
+            (normalized.includes('/src/engine/') && !normalized.includes('studioMotion')) ||
+            normalized.includes('/src/engines/')
+          ) {
+            return 'workbench-deep';
           }
           return undefined;
         },

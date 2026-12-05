@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeCheck,
   Database,
@@ -47,11 +47,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setQuery('');
       setSelectedIdx(0);
+      inputRef.current?.focus({ preventScroll: true });
     }
   }, [open]);
 
@@ -200,7 +202,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-start justify-center pt-[12vh] px-4"
+      className="fixed inset-0 z-50 bg-slate-950/78 flex items-start justify-center pt-[12vh] px-4"
       onClick={onClose}
     >
       <div
@@ -211,7 +213,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         <div className="px-3.5 py-2.5 nexus-hairline-b flex items-center gap-2.5 bg-[var(--bg-surface)]">
           <Search className="w-4 h-4 text-[var(--accent-cyan)] shrink-0" />
           <input
-            autoFocus
+            ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => {

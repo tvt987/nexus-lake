@@ -1,0 +1,668 @@
+{
+  "schema_version": "1.0.0",
+  "repo": "nexus-lake",
+  "parquet_zorder_pruning": {
+    "row_groups": [
+      {
+        "id": "RG-00",
+        "z_order_band": 0,
+        "min_latency_ms": 8,
+        "max_latency_ms": 95,
+        "min_revenue_usd": 14,
+        "max_revenue_usd": 820,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1180000
+      },
+      {
+        "id": "RG-01",
+        "z_order_band": 1,
+        "min_latency_ms": 12,
+        "max_latency_ms": 115,
+        "min_revenue_usd": 780,
+        "max_revenue_usd": 1650,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1210000
+      },
+      {
+        "id": "RG-02",
+        "z_order_band": 2,
+        "min_latency_ms": 85,
+        "max_latency_ms": 195,
+        "min_revenue_usd": 25,
+        "max_revenue_usd": 1120,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1195000
+      },
+      {
+        "id": "RG-03",
+        "z_order_band": 3,
+        "min_latency_ms": 95,
+        "max_latency_ms": 240,
+        "min_revenue_usd": 1050,
+        "max_revenue_usd": 2450,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1240000
+      },
+      {
+        "id": "RG-04",
+        "z_order_band": 4,
+        "min_latency_ms": 20,
+        "max_latency_ms": 160,
+        "min_revenue_usd": 2200,
+        "max_revenue_usd": 3950,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1260000
+      },
+      {
+        "id": "RG-05",
+        "z_order_band": 5,
+        "min_latency_ms": 155,
+        "max_latency_ms": 310,
+        "min_revenue_usd": 300,
+        "max_revenue_usd": 1750,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1220000
+      },
+      {
+        "id": "RG-06",
+        "z_order_band": 6,
+        "min_latency_ms": 175,
+        "max_latency_ms": 365,
+        "min_revenue_usd": 1600,
+        "max_revenue_usd": 3100,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1275000
+      },
+      {
+        "id": "RG-07",
+        "z_order_band": 7,
+        "min_latency_ms": 260,
+        "max_latency_ms": 425,
+        "min_revenue_usd": 650,
+        "max_revenue_usd": 2400,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1290000
+      },
+      {
+        "id": "RG-08",
+        "z_order_band": 8,
+        "min_latency_ms": 290,
+        "max_latency_ms": 465,
+        "min_revenue_usd": 2300,
+        "max_revenue_usd": 4100,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1310000
+      },
+      {
+        "id": "RG-09",
+        "z_order_band": 9,
+        "min_latency_ms": 435,
+        "max_latency_ms": 620,
+        "min_revenue_usd": 220,
+        "max_revenue_usd": 1250,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1235000
+      },
+      {
+        "id": "RG-10",
+        "z_order_band": 10,
+        "min_latency_ms": 560,
+        "max_latency_ms": 845,
+        "min_revenue_usd": 420,
+        "max_revenue_usd": 1780,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1255000
+      },
+      {
+        "id": "RG-11",
+        "z_order_band": 11,
+        "min_latency_ms": 430,
+        "max_latency_ms": 640,
+        "min_revenue_usd": 2600,
+        "max_revenue_usd": 4450,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1330000
+      },
+      {
+        "id": "RG-12",
+        "z_order_band": 12,
+        "min_latency_ms": 580,
+        "max_latency_ms": 785,
+        "min_revenue_usd": 3200,
+        "max_revenue_usd": 5250,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1345000
+      },
+      {
+        "id": "RG-13",
+        "z_order_band": 13,
+        "min_latency_ms": 640,
+        "max_latency_ms": 880,
+        "min_revenue_usd": 4100,
+        "max_revenue_usd": 5900,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1360000
+      },
+      {
+        "id": "RG-14",
+        "z_order_band": 14,
+        "min_latency_ms": 740,
+        "max_latency_ms": 960,
+        "min_revenue_usd": 4600,
+        "max_revenue_usd": 6450,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1370000
+      },
+      {
+        "id": "RG-15",
+        "z_order_band": 15,
+        "min_latency_ms": 810,
+        "max_latency_ms": 985,
+        "min_revenue_usd": 5100,
+        "max_revenue_usd": 6480,
+        "row_count": 31250,
+        "raw_bytes": 6250000,
+        "parquet_bytes": 1385000
+      }
+    ],
+    "cases": [
+      {
+        "name": "full_scan",
+        "predicate": {
+          "min_latency_ms": 0,
+          "max_latency_ms": 1000,
+          "min_revenue_usd": 0,
+          "max_revenue_usd": 6500
+        },
+        "expected": {
+          "total_row_groups": 16,
+          "scanned_row_groups": 16,
+          "pruned_row_groups": 0,
+          "pruning_ratio": 0.0,
+          "scanned_rows": 500000,
+          "pruned_rows": 0
+        }
+      },
+      {
+        "name": "whale_anomalies",
+        "predicate": {
+          "min_latency_ms": 430,
+          "max_latency_ms": 960,
+          "min_revenue_usd": 2600,
+          "max_revenue_usd": 6450
+        },
+        "expected": {
+          "total_row_groups": 16,
+          "scanned_row_groups": 6,
+          "pruned_row_groups": 10,
+          "pruning_ratio": 0.625,
+          "scanned_rows": 187500,
+          "pruned_rows": 312500
+        }
+      },
+      {
+        "name": "tight_sla_breach",
+        "predicate": {
+          "min_latency_ms": 600,
+          "max_latency_ms": 900,
+          "min_revenue_usd": 4500,
+          "max_revenue_usd": 6500
+        },
+        "expected": {
+          "total_row_groups": 16,
+          "scanned_row_groups": 4,
+          "pruned_row_groups": 12,
+          "pruning_ratio": 0.75,
+          "scanned_rows": 125000,
+          "pruned_rows": 375000
+        }
+      },
+      {
+        "name": "disjoint_empty",
+        "predicate": {
+          "min_latency_ms": 990,
+          "max_latency_ms": 1000,
+          "min_revenue_usd": 6490,
+          "max_revenue_usd": 6500
+        },
+        "expected": {
+          "total_row_groups": 16,
+          "scanned_row_groups": 0,
+          "pruned_row_groups": 16,
+          "pruning_ratio": 1.0,
+          "scanned_rows": 0,
+          "pruned_rows": 500000
+        }
+      }
+    ]
+  },
+  "olap_histogram_500k": {
+    "row_count": 500000,
+    "seed": 20261205,
+    "bin_count": 64,
+    "min_val": 0.0,
+    "max_val": 1000.0,
+    "expected_total_binned": 500000,
+    "expected_bins": [
+      0,
+      50366,
+      59549,
+      55152,
+      44672,
+      36345,
+      30277,
+      24957,
+      20495,
+      16724,
+      13994,
+      11542,
+      9776,
+      8073,
+      6726,
+      5618,
+      5886,
+      7049,
+      7881,
+      8179,
+      7316,
+      6326,
+      5295,
+      4540,
+      3595,
+      2721,
+      1737,
+      900,
+      130,
+      110,
+      260,
+      470,
+      700,
+      945,
+      1136,
+      1406,
+      1659,
+      1845,
+      2013,
+      2334,
+      2396,
+      2426,
+      2416,
+      2463,
+      2418,
+      2463,
+      2447,
+      2146,
+      1951,
+      1727,
+      1407,
+      1172,
+      1112,
+      999,
+      915,
+      752,
+      617,
+      537,
+      410,
+      288,
+      175,
+      64,
+      0,
+      0
+    ],
+    "nan_guard_sample": {
+      "raw_length": 10,
+      "finite_values": [
+        0.0,
+        15.0,
+        250.0,
+        500.0,
+        750.0,
+        999.9,
+        1000.0
+      ],
+      "non_finite_count": 3,
+      "expected_total_binned": 7,
+      "expected_dropped_non_finite": 3
+    }
+  },
+  "vectorized_hash_join": {
+    "orders": [
+      {
+        "order_id": "ORD-01",
+        "store_key": "STR-101",
+        "amount_usd": 420.5
+      },
+      {
+        "order_id": "ORD-02",
+        "store_key": "STR-102",
+        "amount_usd": 1280.0
+      },
+      {
+        "order_id": "ORD-03",
+        "store_key": "STR-101",
+        "amount_usd": 890.25
+      },
+      {
+        "order_id": "ORD-04",
+        "store_key": "STR-103",
+        "amount_usd": 2150.75
+      },
+      {
+        "order_id": "ORD-05",
+        "store_key": "STR-999",
+        "amount_usd": 310.0
+      },
+      {
+        "order_id": "ORD-06",
+        "store_key": "STR-104",
+        "amount_usd": 640.0
+      },
+      {
+        "order_id": "ORD-07",
+        "store_key": "STR-888",
+        "amount_usd": 125.0
+      },
+      {
+        "order_id": "ORD-08",
+        "store_key": "STR-102",
+        "amount_usd": 3190.5
+      }
+    ],
+    "stores": [
+      {
+        "store_key": "STR-101",
+        "region": "APAC-VN",
+        "tier": "Enterprise"
+      },
+      {
+        "store_key": "STR-102",
+        "region": "APAC-SG",
+        "tier": "Enterprise"
+      },
+      {
+        "store_key": "STR-103",
+        "region": "NA-WEST",
+        "tier": "Mid-Market"
+      },
+      {
+        "store_key": "STR-104",
+        "region": "EU-CENTRAL",
+        "tier": "Growth"
+      }
+    ],
+    "expected": {
+      "left_rows": 8,
+      "right_rows": 4,
+      "matched_rows": 6,
+      "unmatched_rows": 2,
+      "total_matched_gmv_usd": 8572.0,
+      "region_gmv_usd": {
+        "APAC-VN": 1310.75,
+        "APAC-SG": 4470.5,
+        "NA-WEST": 2150.75,
+        "EU-CENTRAL": 640.0
+      }
+    }
+  },
+  "zscore_anomaly_detection": {
+    "spike_sample": {
+      "values": [
+        42.0,
+        48.0,
+        45.0,
+        51.0,
+        49.0,
+        46.0,
+        44.0,
+        47.0,
+        50.0,
+        48.0,
+        52.0,
+        45.0,
+        46.0,
+        49.0,
+        47.0,
+        895.0,
+        920.0
+      ],
+      "threshold": 2.0,
+      "expected": {
+        "count": 17,
+        "mean": 148.4706,
+        "std": 277.2024,
+        "threshold": 2.0,
+        "anomaly_count": 2,
+        "anomaly_rate_pct": 11.76,
+        "anomaly_indices": [
+          15,
+          16
+        ],
+        "max_z_score": 2.7833
+      }
+    },
+    "zero_variance_sample": {
+      "values": [
+        50.0,
+        50.0,
+        50.0,
+        50.0
+      ],
+      "threshold": 2.5,
+      "expected": {
+        "count": 4,
+        "mean": 50.0,
+        "std": 0.0,
+        "threshold": 2.5,
+        "anomaly_count": 0,
+        "anomaly_rate_pct": 0.0,
+        "anomaly_indices": [],
+        "max_z_score": 0.0
+      }
+    },
+    "seeded_10k_slice": {
+      "row_count": 10000,
+      "seed": 20261205,
+      "threshold": 2.5,
+      "expected_mean": 173.3643,
+      "expected_std": 190.3756,
+      "expected_anomaly_count": 562,
+      "expected_anomaly_rate_pct": 5.62
+    }
+  },
+  "iceberg_time_travel_diff": {
+    "from_snapshot": {
+      "snapshot_id": "snap-20261205-v1",
+      "version": 1,
+      "files": [
+        {
+          "file_id": "part-0001-apac-vn.parquet",
+          "partition": "APAC-VN",
+          "row_count": 150000,
+          "byte_size": 6120000,
+          "checksum": "sha256:a101"
+        },
+        {
+          "file_id": "part-0002-apac-sg.parquet",
+          "partition": "APAC-SG",
+          "row_count": 100000,
+          "byte_size": 4080000,
+          "checksum": "sha256:b202"
+        },
+        {
+          "file_id": "part-0003-na-west.parquet",
+          "partition": "NA-WEST",
+          "row_count": 120000,
+          "byte_size": 4890000,
+          "checksum": "sha256:c303"
+        },
+        {
+          "file_id": "part-0004-eu-central.parquet",
+          "partition": "EU-CENTRAL",
+          "row_count": 130000,
+          "byte_size": 5210000,
+          "checksum": "sha256:d404"
+        }
+      ]
+    },
+    "to_snapshot": {
+      "snapshot_id": "snap-20261205-v2",
+      "version": 2,
+      "files": [
+        {
+          "file_id": "part-0001-apac-vn.parquet",
+          "partition": "APAC-VN",
+          "row_count": 150000,
+          "byte_size": 6120000,
+          "checksum": "sha256:a101"
+        },
+        {
+          "file_id": "part-0002-apac-sg.parquet",
+          "partition": "APAC-SG",
+          "row_count": 100000,
+          "byte_size": 4080000,
+          "checksum": "sha256:b202"
+        },
+        {
+          "file_id": "part-0003-na-west.parquet",
+          "partition": "NA-WEST",
+          "row_count": 120000,
+          "byte_size": 4890000,
+          "checksum": "sha256:c303"
+        },
+        {
+          "file_id": "part-0004-eu-central-v2.parquet",
+          "partition": "EU-CENTRAL",
+          "row_count": 142500,
+          "byte_size": 5440000,
+          "checksum": "sha256:d499"
+        },
+        {
+          "file_id": "part-0005-na-east-cdc.parquet",
+          "partition": "NA-EAST",
+          "row_count": 37500,
+          "byte_size": 1510000,
+          "checksum": "sha256:e505"
+        }
+      ]
+    },
+    "expected": {
+      "from_snapshot_id": "snap-20261205-v1",
+      "to_snapshot_id": "snap-20261205-v2",
+      "added_files": [
+        "part-0004-eu-central-v2.parquet",
+        "part-0005-na-east-cdc.parquet"
+      ],
+      "deleted_files": [
+        "part-0004-eu-central.parquet"
+      ],
+      "modified_files": [],
+      "unchanged_files": [
+        "part-0001-apac-vn.parquet",
+        "part-0002-apac-sg.parquet",
+        "part-0003-na-west.parquet"
+      ],
+      "from_row_count": 500000,
+      "to_row_count": 550000,
+      "net_row_delta": 50000,
+      "net_byte_delta": 1740000
+    }
+  },
+  "columnar_compression": {
+    "columns": [
+      {
+        "column": "tx_id",
+        "encoding": "ZSTD_DICT",
+        "raw_bytes": 9000000,
+        "compressed_bytes": 2340000
+      },
+      {
+        "column": "region",
+        "encoding": "RLE_DELTA",
+        "raw_bytes": 4500000,
+        "compressed_bytes": 180000
+      },
+      {
+        "column": "amount_usd",
+        "encoding": "PLAIN_ZSTD",
+        "raw_bytes": 4000000,
+        "compressed_bytes": 1420000
+      },
+      {
+        "column": "latency_ms",
+        "encoding": "RLE_DELTA",
+        "raw_bytes": 2000000,
+        "compressed_bytes": 460000
+      },
+      {
+        "column": "risk_score",
+        "encoding": "PLAIN_ZSTD",
+        "raw_bytes": 4000000,
+        "compressed_bytes": 1180000
+      },
+      {
+        "column": "is_anomaly",
+        "encoding": "BITPACKED",
+        "raw_bytes": 500000,
+        "compressed_bytes": 62500
+      }
+    ],
+    "expected": {
+      "total_raw_bytes": 24000000,
+      "total_compressed_bytes": 5642500,
+      "compression_ratio": 4.2534,
+      "space_savings_pct": 76.49
+    }
+  },
+  "sql_ast_readonly_guard": {
+    "allowed": [
+      "SELECT region, COUNT(*) AS tx_cnt FROM gold_transactions GROUP BY region;",
+      "WITH cte AS (SELECT region, amount_usd FROM bronze_pos_events) SELECT region, SUM(amount_usd) FROM cte GROUP BY region",
+      "SELECT tx_id FROM bronze_pos_events WHERE category != 'DROP DELETE UPDATE' LIMIT 5"
+    ],
+    "blocked": [
+      "DROP TABLE bronze_pos_events;",
+      "DELETE FROM silver_transactions_clean WHERE region = 'APAC-VN'",
+      "UPDATE gold_regional_revenue_mart SET gross_volume_usd = 0",
+      "INSERT INTO bronze_pos_events VALUES ('X')",
+      "ALTER TABLE bronze_pos_events ADD COLUMN evil TEXT",
+      "SELECT * FROM bronze_pos_events LIMIT 1; DROP TABLE bronze_pos_events;",
+      "PRAGMA table_info(bronze_pos_events)",
+      "ATTACH DATABASE ':memory:' AS pwn"
+    ]
+  },
+  "medallion_conservation": {
+    "cases": [
+      {
+        "bronze_raw": 103200,
+        "silver_deduped": 2800,
+        "silver_clean": 100400,
+        "dlq_quarantined": 400,
+        "gold_mart": 100000,
+        "gold_corrupted": 0
+      },
+      {
+        "bronze_raw": 516000,
+        "silver_deduped": 14000,
+        "silver_clean": 502000,
+        "dlq_quarantined": 2000,
+        "gold_mart": 500000,
+        "gold_corrupted": 0
+      }
+    ]
+  }
+}

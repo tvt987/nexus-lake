@@ -65,6 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleShortcutsHelp,
   shortcutsOpen,
 }) => {
+  const isVi = locale === 'vi';
   const navItems: {
     id: WorkspaceTab;
     label: string;
@@ -72,12 +73,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     Icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'workbench', label: copy.tabWorkbench, shortLabel: 'SQL', Icon: Database },
-    { id: 'quality', label: copy.tabQuality, shortLabel: 'Quality', Icon: BadgeCheck },
+    { id: 'quality', label: copy.tabQuality, shortLabel: isVi ? 'Chất Lượng' : 'Quality', Icon: BadgeCheck },
     { id: 'lineage', label: copy.tabLineage, shortLabel: 'Lineage', Icon: GitFork },
-    { id: 'ingest', label: copy.tabIngest, shortLabel: 'Ingest', Icon: FileUp },
+    { id: 'ingest', label: copy.tabIngest, shortLabel: isVi ? 'Nạp CSV' : 'Ingest', Icon: FileUp },
     { id: 'cohorts', label: copy.tabCohorts, shortLabel: 'Cohort', Icon: Flame },
     { id: 'multiplayer', label: copy.tabMultiplayer, shortLabel: 'CRDT', Icon: GitBranch },
-    { id: 'architecture', label: copy.tabArchitecture, shortLabel: 'Arch', Icon: Layers },
+    { id: 'architecture', label: copy.tabArchitecture, shortLabel: isVi ? 'Kiến Trúc' : 'Arch', Icon: Layers },
   ];
 
   return (
@@ -134,7 +135,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 data-testid="version-badge"
                 className="inline-block font-mono-tech text-[9.5px] px-1.5 py-0.5 rounded-full bg-[var(--accent-signal-soft)] text-[var(--accent-signal)] border border-[var(--accent-signal)]/30 whitespace-nowrap font-semibold"
               >
-                v6.0
+                v7.0
               </span>
             </div>
             <p className="hidden 2xl:block text-[9px] font-mono-tech tracking-wider text-[var(--text-muted)] mt-0.5 m-0">

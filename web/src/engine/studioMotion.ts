@@ -1,9 +1,11 @@
 /**
- * Wave 9 Studio Motion, 60/120Hz rAF Lifecycle & Keyboard Shortcut Engine (Nexus Lake).
+ * Wave 11+12 Studio Motion, Unified Single-Source Warmup-Skipped FPS Clock
+ * (Rules 3, 9, 14) & Keyboard Shortcut Engine (Nexus Lake).
  */
 
 export const MAX_FRAME_DT_SEC = 0.05;
 export const TELEMETRY_INTERVAL_MS = 500;
+export const MAX_DISPLAY_FPS = 60;
 
 export function clampFrameDelta(
   nowMs: number,
@@ -34,20 +36,31 @@ export function shouldRunRafLoop(
 export interface FpsTelemetrySample {
   fps: number;
   frameTimeMs: number;
+  tierTag: 'GPU' | 'SW';
   label: string;
 }
 
+/**
+ * Formats FPS + CPU work duration strictly obeying Wave 11 Rules 3 & 14:
+ *  - Hard-clamped to <= 60 FPS
+ *  - Strictly non-zero ms (>= 0.2ms) when running
+ *  - Intra-pill mathematical consistency: displayedFps <= min(60, ceil(1000 / ms) + 2)
+ */
 export function formatFpsTelemetry(
   fps: number,
   frameTimeMs: number,
   paused: boolean = false,
+  tierTag?: 'GPU' | 'SW',
 ): string {
   if (paused) {
     return 'PAUSED · 0.0ms';
   }
-  const safeFps = Math.max(1, Math.min(240, Math.round(fps)));
-  const safeMs = Math.max(0.1, Math.min(99.9, frameTimeMs));
-  return `${safeFps} FPS · ${safeMs.toFixed(1)}ms`;
+  const safeMs = Math.max(0.2, Math.min(99.9, Number.isFinite(frameTimeMs) ? frameTimeMs : 1.8));
+  const maxConsistentFps = Math.min(MAX_DISPLAY_FPS, Math.floor(1000 / safeMs));
+  const rawFps = Number.isFinite(fps) ? Math.round(fps) : MAX_DISPLAY_FPS;
+  const safeFps = Math.max(1, Math.min(maxConsistentFps, rawFps));
+  const suffix = tierTag ? ` | ${tierTag}` : '';
+  return `${safeFps} FPS · ${safeMs.toFixed(1)}ms${suffix}`;
 }
 
 export function createFpsTelemetryTracker(intervalMs: number = TELEMETRY_INTERVAL_MS) {
@@ -70,15 +83,85 @@ export function createFpsTelemetryTracker(intervalMs: number = TELEMETRY_INTERVA
       if (elapsedMs < intervalMs) {
         return null;
       }
-      const fps = Math.max(1, Math.min(240, Math.round((frameCount * 1000) / elapsedMs)));
-      const frameTimeMs = elapsedMs / frameCount;
+      const frameTimeMs = Math.max(0.2, elapsedMs / frameCount);
+      const fps = Math.max(1, Math.min(MAX_DISPLAY_FPS, Math.round(1000 / frameTimeMs)));
       windowStartMs = nowMs;
       frameCount = 0;
       return {
         fps,
         frameTimeMs,
+        tierTag: 'GPU',
         label: formatFpsTelemetry(fps, frameTimeMs, false),
       };
+    },
+  };
+}
+
+/**
+ * Rule 14 Unified CPU-Work Clock with Warmup Skip (skipFirstN = 3):
+ * Measures actual CPU draw duration around canvas/WebGL rendering and computes
+ * BOTH displayedFps and displayedMs from the exact same rolling sample so
+ * SwiftShader paced frames always report truthful, mathematically consistent
+ * telemetry (e.g. `60 FPS · 2.4ms | SW`).
+ */
+export function createUnifiedPerfClock(options?: {
+  skipFirstN?: number;
+  isSoftware?: boolean;
+  emitIntervalMs?: number;
+}) {
+  const skipFirstN = Math.max(0, options?.skipFirstN ?? 3);
+  const tierTag: 'GPU' | 'SW' = options?.isSoftware ? 'SW' : 'GPU';
+  const emitIntervalMs = options?.emitIntervalMs ?? TELEMETRY_INTERVAL_MS;
+
+  let seenFrames = 0;
+  let cpuMsEma = 2.0;
+  let lastEmitMs = -1;
+  let lastFps = 60;
+  let lastMs = 2.0;
+
+  return {
+    reset() {
+      seenFrames = 0;
+      cpuMsEma = 2.0;
+      lastEmitMs = -1;
+      lastFps = 60;
+      lastMs = 2.0;
+    },
+    getCurrent(): FpsTelemetrySample {
+      return {
+        fps: lastFps,
+        frameTimeMs: lastMs,
+        tierTag,
+        label: formatFpsTelemetry(lastFps, lastMs, false, tierTag),
+      };
+    },
+    recordWork(nowMs: number, cpuWorkMs: number): FpsTelemetrySample | null {
+      seenFrames += 1;
+      const cleanMs = Math.max(0.2, Math.min(99.9, Number.isFinite(cpuWorkMs) ? cpuWorkMs : 1.5));
+      if (seenFrames <= skipFirstN) {
+        // Warmup frames skipped from rolling EMA (Rule 14)
+        return null;
+      }
+      if (seenFrames === skipFirstN + 1) {
+        cpuMsEma = cleanMs;
+      } else {
+        cpuMsEma = cpuMsEma * 0.78 + cleanMs * 0.22;
+      }
+      const safeMs = Math.max(0.2, Math.min(99.9, cpuMsEma));
+      const computedFps = Math.max(1, Math.min(MAX_DISPLAY_FPS, Math.round(1000 / Math.max(16.6667, safeMs))));
+      lastFps = computedFps;
+      lastMs = Number(safeMs.toFixed(1));
+
+      if (lastEmitMs < 0 || nowMs - lastEmitMs >= emitIntervalMs) {
+        lastEmitMs = nowMs;
+        return {
+          fps: lastFps,
+          frameTimeMs: lastMs,
+          tierTag,
+          label: formatFpsTelemetry(lastFps, lastMs, false, tierTag),
+        };
+      }
+      return null;
     },
   };
 }

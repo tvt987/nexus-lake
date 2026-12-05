@@ -16,6 +16,7 @@ import {
   Sparkles,
   Table2,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { CopyDict } from '../i18n';
 import type { LocalSemanticVectorIndex } from '../engine/vectorIndex';
@@ -45,6 +46,7 @@ interface SidebarCatalogProps {
   onSaveCurrentNotebook: () => void;
   onDeleteNotebook: (id: string) => void;
   onClearStorage: () => void;
+  onCloseDrawer?: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -69,6 +71,7 @@ export const SidebarCatalog: React.FC<SidebarCatalogProps> = ({
   onSaveCurrentNotebook,
   onDeleteNotebook,
   onClearStorage,
+  onCloseDrawer,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({
@@ -110,7 +113,20 @@ export const SidebarCatalog: React.FC<SidebarCatalogProps> = ({
             <Sparkles className="w-3 h-3 text-[var(--accent-cyan)]" />
             128-D VECTOR CATALOG
           </span>
-          <span className="font-mono-tech text-[9px] text-[var(--text-muted)]">COSINE</span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono-tech text-[9px] text-[var(--text-muted)]">COSINE</span>
+            {onCloseDrawer && (
+              <button
+                type="button"
+                data-testid="sidebar-close-drawer"
+                aria-label="Collapse catalog drawer"
+                onClick={onCloseDrawer}
+                className="p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />

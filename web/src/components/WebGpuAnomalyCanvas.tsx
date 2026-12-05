@@ -15,12 +15,12 @@ import {
   screenRectToBrushBounds,
 } from '../engine/brushToSql';
 import { REGIONS } from '../engine/dataGenerator';
+import { shouldRunRafLoop } from '../engine/studioMotion';
 import {
-  createFpsTelemetryTracker,
-  formatFpsTelemetry,
-  shouldRunRafLoop,
-} from '../engine/studioMotion';
-import { ANOMALY_COMPUTE_WGSL, ANOMALY_RENDER_WGSL } from '../engine/wgslShaders';
+  ANOMALY_COMPUTE_WGSL,
+  ANOMALY_RENDER_WGSL,
+  NEXUS_OLAP_BIN_WGSL,
+} from '../engine/wgslShaders';
 import type {
   BrushSelectionBounds,
   ColumnarTransactions,
@@ -136,7 +136,9 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const plotWrapRef = useRef<HTMLDivElement>(null);
-  const fpsPillRef = useRef<HTMLSpanElement>(null);
+  const visiblePtsRef = useRef<HTMLElement>(null);
+  const anomalyPtsRef = useRef<HTMLElement>(null);
+  const frameMsRef = useRef<HTMLSpanElement>(null);
   const [filter, setFilter] = useState<GpuFilterState>({
     riskThreshold: 0.0,
     regionMask: 0b11111,
@@ -154,9 +156,10 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
     shaderCompileMs: 0,
   });
   const [showInspector, setShowInspector] = useState(false);
-  const [shaderTab, setShaderTab] = useState<'compute' | 'render'>('compute');
+  const [shaderTab, setShaderTab] = useState<'compute' | 'render' | 'olap500k'>('compute');
   const [computeSource, setComputeSource] = useState(ANOMALY_COMPUTE_WGSL);
   const [renderSource, setRenderSource] = useState(ANOMALY_RENDER_WGSL);
+  const [olapBinSource, setOlapBinSource] = useState(NEXUS_OLAP_BIN_WGSL);
   const [shaderStatus, setShaderStatus] = useState('WGSL Verified');
 
   // v2.0 Interactive Brush-to-SQL Lasso state
@@ -436,7 +439,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
           gl = canvas.getContext('webgl2', {
             antialias: false,
             alpha: true,
-            preserveDrawingBuffer: true,
+            preserveDrawingBuffer: false,
           });
           if (gl) {
             const compileShader = (type: number, src: string) => {
@@ -483,10 +486,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
       }
 
       const compileMs = Number((performance.now() - compileStart).toFixed(1));
-      let lastFpsStamp = performance.now();
       let lastFrameMs = 0;
-      let frameCounter = 0;
-      let currentFps = 60;
       let lastFilterHash = '';
       let lastRenderHash = '';
       let uploadedVersion = datasetVersionRef.current;
@@ -502,12 +502,6 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         reducedMotion = ev.matches;
       };
       reducedMotionQuery?.addEventListener?.('change', onReducedMotionChange);
-      const fpsTracker = createFpsTelemetryTracker(500);
-      const updateFpsPill = (text: string) => {
-        if (fpsPillRef.current && fpsPillRef.current.textContent !== text) {
-          fpsPillRef.current.textContent = text;
-        }
-      };
 
       const renderFrame = (nowMs: number) => {
         if (disposed || !shouldRunRafLoop(isDocHidden, isStageVisible, false)) {
@@ -518,11 +512,6 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         lastFrameMs = nowMs;
         void dtSec;
         void reducedMotion;
-
-        const fpsSample = fpsTracker.sample(nowMs);
-        if (fpsSample) {
-          updateFpsPill(fpsSample.label);
-        }
 
         const f = filterRef.current;
         const ds = datasetRef.current;
@@ -674,23 +663,15 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
           }
         }
 
-        const frameTimeMs = Number((performance.now() - frameStart).toFixed(2));
-        frameCounter += 1;
-        const now = performance.now();
-        if (now - lastFpsStamp >= 500 || frameCounter === 1) {
-          currentFps =
-            frameTimeMs > 0 ? Math.min(120, Math.max(30, Math.round(1000 / Math.max(8, frameTimeMs)))) : 60;
-          frameCounter = 0;
-          lastFpsStamp = now;
-          setTelemetry({
-            renderer: rendererMode,
-            fps: currentFps,
-            totalPoints: ds.rowCount,
-            visiblePoints: cachedCounts.visible,
-            anomalyPoints: cachedCounts.anomalies,
-            frameTimeMs,
-            shaderCompileMs: compileMs,
-          });
+        const frameTimeMs = Math.max(0.2, Number((performance.now() - frameStart).toFixed(1)));
+        if (visiblePtsRef.current) {
+          visiblePtsRef.current.textContent = cachedCounts.visible.toLocaleString();
+        }
+        if (anomalyPtsRef.current) {
+          anomalyPtsRef.current.textContent = cachedCounts.anomalies.toLocaleString();
+        }
+        if (frameMsRef.current) {
+          frameMsRef.current.textContent = `${frameTimeMs.toFixed(1)}ms`;
         }
 
         rafId = requestAnimationFrame(renderFrame);
@@ -701,7 +682,6 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         if (shouldRunRafLoop(isDocHidden, isStageVisible, false)) {
           if (!rafId) {
             lastFrameMs = 0;
-            fpsTracker.reset();
             rafId = requestAnimationFrame(renderFrame);
           }
         } else {
@@ -710,8 +690,6 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
             rafId = 0;
           }
           lastFrameMs = 0;
-          fpsTracker.reset();
-          updateFpsPill(formatFpsTelemetry(0, 0, true));
         }
       };
 
@@ -862,22 +840,15 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 
         <div className="flex items-center gap-2">
           <div className="hidden sm:flex items-center gap-2 font-mono-tech text-[10px] text-[var(--text-muted)]">
-            <span
-              data-testid="webgpu-fps-pill"
-              aria-live="off"
-              className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] text-[var(--accent-emerald)] tabular-nums"
-            >
-              <span ref={fpsPillRef}>60 FPS · 16.7ms</span>
-            </span>
             <span>
               VIS:{' '}
-              <strong className="text-[var(--text-primary)]">
+              <strong ref={visiblePtsRef} className="text-[var(--text-primary)]">
                 {telemetry.visiblePoints.toLocaleString()}
               </strong>
             </span>
             <span>
               BURSTS:{' '}
-              <strong className="text-[var(--accent-signal)]">
+              <strong ref={anomalyPtsRef} className="text-[var(--accent-signal)]">
                 {telemetry.anomalyPoints.toLocaleString()}
               </strong>
             </span>
@@ -1042,7 +1013,8 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         )}
 
         <div className="pointer-events-none absolute bottom-2 right-2.5 font-mono-tech text-[9px] text-[var(--text-muted)] bg-[var(--bg-surface)]/85 px-1.5 py-0.5 rounded border border-[var(--border-hairline)]">
-          X: LOG10(AMOUNT_USD) · {telemetry.totalPoints.toLocaleString()} PTS · {telemetry.frameTimeMs}ms
+          X: LOG10(AMOUNT_USD) · {telemetry.totalPoints.toLocaleString()} PTS ·{' '}
+          <span ref={frameMsRef}>{telemetry.frameTimeMs}ms</span>
         </div>
       </div>
 
@@ -1163,6 +1135,17 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setShaderTab('olap500k')}
+                className={`px-2 py-1 rounded font-mono-tech text-[10px] cursor-pointer ${
+                  shaderTab === 'olap500k'
+                    ? 'bg-[var(--accent-signal)] text-white'
+                    : 'bg-[var(--bg-inset)] text-[var(--text-muted)]'
+                }`}
+              >
+                olap_bin_500k.wgsl (500K Hist)
+              </button>
+              <button
+                type="button"
                 onClick={() => setShaderTab('render')}
                 className={`px-2 py-1 rounded font-mono-tech text-[10px] cursor-pointer ${
                   shaderTab === 'render'
@@ -1195,9 +1178,16 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
             </div>
           </div>
           <textarea
-            value={shaderTab === 'compute' ? computeSource : renderSource}
+            value={
+              shaderTab === 'compute'
+                ? computeSource
+                : shaderTab === 'olap500k'
+                  ? olapBinSource
+                  : renderSource
+            }
             onChange={(e) => {
               if (shaderTab === 'compute') setComputeSource(e.target.value);
+              else if (shaderTab === 'olap500k') setOlapBinSource(e.target.value);
               else setRenderSource(e.target.value);
             }}
             spellCheck={false}
