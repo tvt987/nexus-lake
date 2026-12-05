@@ -172,8 +172,8 @@ export const COPY: Record<Locale, CopyDict> = {
     lineageRefreshAll: 'Refresh All Layers',
     costInspectorTitle: 'MATERIALIZED VIEW REFRESH & QUERY PLAN COST',
     qualityTitle: 'DATA QUALITY & FRESHNESS SLA CONTRACTS',
-    themeDaylight: 'Daylight',
-    themeObsidian: 'Obsidian',
+    themeDaylight: 'Theme · Light',
+    themeObsidian: 'Theme · Dark',
   },
   vi: {
     subtitle: 'GPU 100K OLAP · LASSO BRUSH-TO-SQL & MEDALLION CDC LAKEHOUSE',

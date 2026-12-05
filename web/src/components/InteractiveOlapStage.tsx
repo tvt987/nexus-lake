@@ -820,7 +820,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     }
 
     const perfClock = createUnifiedPerfClock({
-      skipFirstN: 3,
+      skipFirstN: 5,
       isSoftware,
       emitIntervalMs: 500,
     });
