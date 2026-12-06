@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BadgeCheck,
+  BookOpen,
   Command,
   Cpu,
   Database,
@@ -40,6 +41,8 @@ interface TopBarProps {
   onToggleLocale: () => void;
   onOpenCommandPalette: () => void;
   onOpenEnterpriseLicense: () => void;
+  onOpenDocs?: () => void;
+  docsOpen?: boolean;
   onToggleShortcutsHelp?: () => void;
   shortcutsOpen?: boolean;
 }
@@ -62,6 +65,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleLocale,
   onOpenCommandPalette,
   onOpenEnterpriseLicense,
+  onOpenDocs,
+  docsOpen,
   onToggleShortcutsHelp,
   shortcutsOpen,
 }) => {
@@ -266,6 +271,31 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden xl:inline">{copy.enterpriseLicenseBtn}</span>
           <span className="xl:hidden">PRO</span>
         </button>
+
+        {/* Interactive Project Docs & Tech Dossier Launcher */}
+        {onOpenDocs && (
+          <button
+            type="button"
+            data-testid="project-docs-launcher"
+            aria-haspopup="dialog"
+            aria-expanded={Boolean(docsOpen)}
+            onClick={onOpenDocs}
+            title={
+              isVi
+                ? 'Tài Liệu Dự Án, Hướng Dẫn & Công Nghệ (4 file MD)'
+                : 'Project Docs, User Guide & Tech Architecture (4 MD files)'
+            }
+            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-md border font-mono-tech text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              docsOpen
+                ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)] text-[var(--text-on-cyan)]'
+                : 'border-[var(--accent-cyan)]/45 bg-[var(--accent-cyan-soft)] hover:bg-[var(--accent-cyan)] hover:text-[var(--text-on-cyan)] text-[var(--accent-cyan)]'
+            }`}
+          >
+            <BookOpen className="w-3 h-3 shrink-0" />
+            <span className="hidden lg:inline">{isVi ? 'Tài Liệu' : 'Docs & Tech'}</span>
+            <span className="hidden sm:inline lg:hidden">Docs</span>
+          </button>
+        )}
 
         {/* CMD+K Button */}
         <button

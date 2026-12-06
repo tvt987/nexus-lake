@@ -16,7 +16,10 @@ import {
   Pause,
   Play,
   Plus,
+  Radio,
+  RefreshCw,
   RotateCcw,
+  ScanLine,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -67,6 +70,26 @@ import {
   formatFpsTelemetry,
   shouldRunRafLoop,
 } from '../engine/studioMotion';
+import {
+  createLivingWorldState,
+  getLivingPhaseSpec,
+  LIVING_ACTIVITY_PHASES,
+  resolveExternalBgPauseEvent,
+  setLivingWorldPhase,
+  stepLivingWorld,
+  toggleLivingWorldAutoCycle,
+  type LivingActivityPhaseId,
+  type LivingWorldState,
+} from '../engines/lakehouseLivingWorld';
+import {
+  computeControlDeckBounds,
+  drawCompactionDrones,
+  drawLakehouseControlDeck,
+  drawMedallionShuttles,
+  drawPhaseStageEffects,
+  hitTestControlDeckStation,
+  type LivingStageGeometry,
+} from '../engines/lakehouseLivingRenderer';
 import type { Locale, ThemeMode } from '../types/lakehouse';
 
 export interface InteractiveOlapStageProps {
@@ -208,15 +231,15 @@ function detectSoftwareWebGl(gl: WebGL2RenderingContext): boolean {
 }
 
 function getPlotRect(isCompact: boolean, showRightHud: boolean) {
-  // Top 54px band (~0.098 of 550px) is reserved for the integrated Medallion CDC Conduit
+  // Top 52px band is the integrated Medallion CDC Conduit; bottom band hosts the Living Lakehouse Command Deck
   if (isCompact) {
-    return { padL: 0.135, padR: 0.055, padT: 0.145, padB: 0.115 };
+    return { padL: 0.135, padR: 0.055, padT: 0.145, padB: 0.295 };
   }
   return {
     padL: 0.056,
     padR: showRightHud ? 0.325 : 0.028,
-    padT: 0.138,
-    padB: 0.095,
+    padT: 0.132,
+    padB: 0.314,
   };
 }
 
@@ -381,6 +404,24 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
   // Apache Iceberg Time-Travel Snapshot Pair (v1->v2 or v1->v3 or v2->v3)
   const [icebergPairIdx, setIcebergPairIdx] = useState<0 | 1>(0);
   const [zScoreThreshold, setZScoreThreshold] = useState<number>(2.5);
+
+  // Wave 18 Living Data Lakehouse Command World (zero-alloc ref state + phase UI sync)
+  const livingWorldRef = useRef<LivingWorldState>(createLivingWorldState('stream_ingest', true));
+  const [livingPhase, setLivingPhase] = useState<LivingActivityPhaseId>('stream_ingest');
+  const [livingAutoCycle, setLivingAutoCycle] = useState<boolean>(true);
+
+  const handleSelectLivingPhase = useCallback((phase: LivingActivityPhaseId) => {
+    setLivingWorldPhase(livingWorldRef.current, phase, true);
+    setLivingPhase(phase);
+    setLivingAutoCycle(false);
+    requestRepaintRef.current?.();
+  }, []);
+
+  const handleToggleLivingAutoCycle = useCallback(() => {
+    const next = toggleLivingWorldAutoCycle(livingWorldRef.current);
+    setLivingAutoCycle(next);
+    requestRepaintRef.current?.();
+  }, []);
 
   // 100K-Row Deterministic Spatial Index (zero-GC ref-held)
   const indexRef = useRef<OlapPointCloudIndex | null>(null);
@@ -839,6 +880,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     let frameCounter = 0;
     let isDocHidden = typeof document !== 'undefined' ? document.hidden : false;
     let isStageVisible = true;
+    let isExternalBgPaused = false;
     const reducedMotionQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -1473,9 +1515,9 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         ctx.moveTo(tx, y0);
         ctx.lineTo(tx, y1);
         ctx.stroke();
-        ctx.textAlign = lat === 1000 && isCompact ? 'right' : 'center';
+        ctx.textAlign = lat === 1000 && isCompact ? 'right' : lat === 0 ? 'left' : 'center';
         ctx.textBaseline = 'top';
-        ctx.fillText(`${lat}ms`, tx, y1 + 5 * dpr);
+        ctx.fillText(`${lat}ms`, lat === 0 ? tx + 2 * dpr : tx, y1 + 5 * dpr);
       }
 
       // P99 SLA 400ms threshold line
@@ -1505,12 +1547,13 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       }
 
       ctx.fillStyle = darkSurface ? 'rgba(203, 213, 225, 0.88)' : '#334155';
-      ctx.font = `600 ${(isCompact ? 8.5 : 9.5) * dpr}px "JetBrains Mono", monospace`;
-      ctx.textAlign = 'center';
+      ctx.font = `600 ${(isCompact ? 8.0 : 8.8) * dpr}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
       ctx.fillText(
         isVi ? 'ĐỘ TRỄ THANH TOÁN (ms) ->' : 'SETTLEMENT LATENCY (ms) ->',
-        x0 + plotW * 0.5,
-        h - 12 * dpr,
+        x1 - 4 * dpr,
+        y1 - 5 * dpr,
       );
 
       // Render 100K-point GPU scatter via cached WebGL2 bitmap (<0.4ms steady-state CDC blits!) or Canvas2D fallback
@@ -1750,6 +1793,43 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       if (showRightHud) {
         drawRightAnalyticsDeckOnCanvas(w, h, dpr);
       }
+
+      // Wave 18 Living Data Lakehouse Command World (Control Deck + Human Actors + Shuttles + Drones + Phase Beams)
+      const whalePt = domainToUv(695, 4850, isCompact, showRightHud);
+      const rightDeckX = Math.round(w * 0.695);
+      const rightDeckW = w - rightDeckX - Math.round(14 * dpr);
+      const rightTopY = Math.round(64 * dpr);
+      const rightHistH = Math.round((h - rightTopY - 26 * dpr) * 0.5);
+      const rightPrunY = rightTopY + rightHistH + Math.round(12 * dpr);
+      const rightPrunH = h - rightPrunY - Math.round(14 * dpr);
+
+      const livingGeo: LivingStageGeometry = {
+        w,
+        h,
+        dpr,
+        isCompact,
+        showRightHud,
+        darkSurface,
+        isDrift,
+        isSurge: pipelineRef.current.streamingMode === 'SURGE',
+        locale: localeRef.current,
+        plotX0: x0,
+        plotY0: y0,
+        plotX1: x1,
+        plotY1: y1,
+        whaleX: whalePt.u * w,
+        whaleY: whalePt.v * h,
+        rightDeckX,
+        parquetGridX: rightDeckX + 10 * dpr,
+        parquetGridY: rightPrunY + 28 * dpr,
+        parquetGridW: rightDeckW - 20 * dpr,
+        parquetGridH: rightPrunH - 50 * dpr,
+      };
+      const deckBounds = computeControlDeckBounds(livingGeo);
+      drawPhaseStageEffects(ctx, livingWorldRef.current, livingGeo, deckBounds);
+      drawLakehouseControlDeck(ctx, livingWorldRef.current, livingGeo, deckBounds);
+      drawCompactionDrones(ctx, livingWorldRef.current, livingGeo, deckBounds);
+      drawMedallionShuttles(ctx, livingWorldRef.current, w, dpr, darkSurface, deckBounds);
     };
 
     const draw3dOlapCube = (w: number, h: number, dpr: number, dt: number, now: number) => {
@@ -1785,6 +1865,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       ctx.fillRect(0, 0, w, h);
 
       drawTopMedallionConduit(w, dpr, dt, now);
+      drawMedallionShuttles(ctx, livingWorldRef.current, w, dpr, true);
 
       const topOffset = 28 * dpr;
       const P = (nx: number, ny: number, nz: number) => {
@@ -2016,6 +2097,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       }
 
       drawTopMedallionConduit(w, dpr, dt, now);
+      drawMedallionShuttles(ctx, livingWorldRef.current, w, dpr, true);
 
       const pad = 16 * dpr;
       const topY = 66 * dpr;
@@ -2482,6 +2564,17 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       const h = canvas.height;
       const mode = stateRefs.current.stageMode;
 
+      if (advanceClock && dt > 0) {
+        const phaseAdvanced = stepLivingWorld(livingWorldRef.current, dt, {
+          reducedMotion,
+          isSurge: pipelineRef.current.streamingMode === 'SURGE',
+          isDrift: pipelineRef.current.schemaDriftActive,
+        });
+        if (phaseAdvanced) {
+          setLivingPhase(livingWorldRef.current.phase);
+        }
+      }
+
       if (mode === 'scatter2d') {
         draw2dLassoScatter(w, h, dpr, dt, now);
       } else if (mode === 'cube3d') {
@@ -2521,7 +2614,10 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     };
 
     const scheduleNext = () => {
-      if (disposed || !shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current)) {
+      if (
+        disposed ||
+        !shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current, isExternalBgPaused)
+      ) {
         rafId = 0;
         return;
       }
@@ -2529,7 +2625,10 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         // Rule 9 & 11: Clean 145ms yield on SwiftShader so Chromium compositor never stalls screenshots!
         paceTimerId = window.setTimeout(() => {
           paceTimerId = 0;
-          if (!disposed && shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current)) {
+          if (
+            !disposed &&
+            shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current, isExternalBgPaused)
+          ) {
             rafId = requestAnimationFrame(renderLoop);
           }
         }, 145);
@@ -2540,7 +2639,10 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
 
     const renderLoop = (now: number) => {
       rafId = 0;
-      if (disposed || !shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current)) {
+      if (
+        disposed ||
+        !shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current, isExternalBgPaused)
+      ) {
         return;
       }
       paintStage(now, true);
@@ -2548,7 +2650,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     };
 
     const syncStageLoop = () => {
-      if (shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current)) {
+      if (shouldRunRafLoop(isDocHidden, isStageVisible, pausedRef.current, isExternalBgPaused)) {
         if (!rafId && !paceTimerId) {
           lastTs = 0;
           perfClock.reset();
@@ -2578,6 +2680,12 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
+    const onExternalBgPause = (ev: Event) => {
+      isExternalBgPaused = resolveExternalBgPauseEvent((ev as CustomEvent).detail);
+      syncStageLoop();
+    };
+    window.addEventListener('tvt:pause-bg-webgl', onExternalBgPause);
+
     const io =
       typeof IntersectionObserver !== 'undefined'
         ? new IntersectionObserver(
@@ -2600,6 +2708,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       if (rafId) cancelAnimationFrame(rafId);
       if (paceTimerId) window.clearTimeout(paceTimerId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('tvt:pause-bg-webgl', onExternalBgPause);
       io?.disconnect();
       reducedMotionQuery?.removeEventListener?.('change', onReducedMotionChange);
       ro?.disconnect();
@@ -2670,6 +2779,13 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     const showRightHud = w >= 900;
 
     if (stageMode === 'scatter2d') {
+      // Check click on Interactive Lakehouse Control Deck actors (Architect / Compaction Pad / Analyst)
+      const deckHit = hitTestControlDeckStation(px, py, w, h, w < 640, showRightHud);
+      if (deckHit) {
+        handleSelectLivingPhase(deckHit);
+        return;
+      }
+
       // Check click inside Right-Side 64-Bin Histogram or Parquet Row-Group Minimap
       if (showRightHud && u >= 0.695 && py >= 64) {
         const histEndY = 64 + (h - 90) * 0.5;
@@ -3537,6 +3653,142 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
             </div>
           )}
         </div>
+
+        {/* Wave 18 Compact 4-Phase Living World Choreography Director Bar + Auto-Cycle Toggle */}
+        {(() => {
+          const darkBar = theme === 'dark' || pipeline.schemaDriftActive || stageMode !== 'scatter2d';
+          const activeSpec = getLivingPhaseSpec(livingPhase);
+          const phaseIcons: Record<
+            LivingActivityPhaseId,
+            React.ComponentType<{ className?: string }>
+          > = {
+            stream_ingest: Radio,
+            zorder_compact: Layers,
+            anomaly_spike: AlertTriangle,
+            subms_query: ScanLine,
+          };
+          return (
+            <div
+              data-testid="living-director-bar"
+              role="toolbar"
+              aria-label={
+                locale === 'vi'
+                  ? 'Đạo diễn hoạt cảnh Lakehouse'
+                  : 'Living Lakehouse Activity Director'
+              }
+              className={`px-3 py-1.5 border-t flex flex-wrap items-center justify-between gap-2 min-w-0 ${
+                darkBar
+                  ? 'bg-[#091122] border-slate-800/90 text-slate-200'
+                  : 'bg-[#F1F5FB] border-slate-300/90 text-slate-800'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1.5 font-mono-tech text-[9.5px] font-bold uppercase tracking-wider pr-1 ${
+                    darkBar ? 'text-slate-400' : 'text-slate-600'
+                  }`}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: darkBar ? activeSpec.accentDark : activeSpec.accentLight,
+                    }}
+                  />
+                  <span className="hidden md:inline">
+                    {locale === 'vi' ? 'HOẠT CẢNH TRỰC TIẾP' : 'LIVE CHOREOGRAPHY'}
+                  </span>
+                </span>
+
+                {LIVING_ACTIVITY_PHASES.map((spec) => {
+                  const Icon = phaseIcons[spec.id];
+                  const active = livingPhase === spec.id;
+                  const activeClass =
+                    spec.id === 'anomaly_spike'
+                      ? darkBar
+                        ? 'bg-rose-500/22 border-rose-400 text-rose-100 shadow-xs'
+                        : 'bg-rose-600 border-rose-700 text-white shadow-xs'
+                      : spec.id === 'zorder_compact'
+                        ? darkBar
+                          ? 'bg-amber-400/20 border-amber-400 text-amber-100 shadow-xs'
+                          : 'bg-amber-600 border-amber-700 text-white shadow-xs'
+                        : spec.id === 'subms_query'
+                          ? darkBar
+                            ? 'bg-emerald-500/22 border-emerald-400 text-emerald-100 shadow-xs'
+                            : 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                          : darkBar
+                            ? 'bg-cyan-500/22 border-cyan-400 text-cyan-100 shadow-xs'
+                            : 'bg-sky-600 border-sky-700 text-white shadow-xs';
+                  return (
+                    <button
+                      key={spec.id}
+                      type="button"
+                      data-testid={`living-phase-${spec.id}`}
+                      aria-pressed={active}
+                      onClick={() => handleSelectLivingPhase(spec.id)}
+                      className={`px-2 py-0.5 rounded-full border font-mono-tech text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? activeClass
+                          : darkBar
+                            ? 'bg-slate-900/90 border-slate-700/80 text-slate-300 hover:border-slate-500 hover:text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:text-slate-950'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  data-testid="living-autocycle-toggle"
+                  aria-pressed={livingAutoCycle}
+                  onClick={handleToggleLivingAutoCycle}
+                  title={
+                    locale === 'vi'
+                      ? 'Tự động luân chuyển 4 pha hoạt cảnh'
+                      : 'Automatically cycle through all 4 lakehouse phases'
+                  }
+                  className={`px-2 py-0.5 rounded-full border font-mono-tech text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    livingAutoCycle
+                      ? darkBar
+                        ? 'bg-indigo-500/22 border-indigo-400/70 text-indigo-200'
+                        : 'bg-indigo-50 border-indigo-400 text-indigo-800'
+                      : darkBar
+                        ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                        : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <RefreshCw className="w-2.5 h-2.5 shrink-0" />
+                  <span>
+                    {locale === 'vi'
+                      ? livingAutoCycle
+                        ? 'Tự Động: BẬT'
+                        : 'Tự Động: TẮT'
+                      : livingAutoCycle
+                        ? 'Auto-Cycle: ON'
+                        : 'Auto-Cycle: OFF'}
+                  </span>
+                </button>
+              </div>
+
+              <span
+                data-testid="living-director-telemetry"
+                className={`hidden xl:inline-flex items-center gap-1.5 font-mono-tech text-[9.5px] font-semibold truncate ${
+                  darkBar ? 'text-slate-300' : 'text-slate-700'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: darkBar ? activeSpec.accentDark : activeSpec.accentLight,
+                  }}
+                />
+                <span>{locale === 'vi' ? activeSpec.telemetryVi : activeSpec.telemetryEn}</span>
+              </span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Compact Bottom Deck: Live Brush-to-SQL Bar (7) + Cohort Breakdown (5) */}

@@ -30,6 +30,10 @@ const WorkbenchDeepDeck = lazy(() =>
   import('./components/WorkbenchDeepDeck').then((m) => ({ default: m.WorkbenchDeepDeck })),
 );
 
+const ProjectDocsDrawer = lazy(() =>
+  import('./components/ProjectDocsDrawer').then((m) => ({ default: m.ProjectDocsDrawer })),
+);
+
 const INITIAL_ROWS = 100_000;
 
 const INITIAL_CDC_META: CdcTelemetryState = {
@@ -53,6 +57,7 @@ export function App() {
   const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(false);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const [licenseOpen, setLicenseOpen] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [stagePaused, setStagePaused] = useState<boolean>(false);
   const [stageResetTick, setStageResetTick] = useState<number>(0);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
@@ -135,6 +140,7 @@ export function App() {
         case 'close_overlays':
           setShortcutsOpen(false);
           setSidebarExpanded(false);
+          if (docsOpen) setDocsOpen(false);
           if (licenseOpen) setLicenseOpen(false);
           if (cmdOpen) setCmdOpen(false);
           break;
@@ -142,7 +148,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cmdOpen, licenseOpen]);
+  }, [cmdOpen, docsOpen, licenseOpen]);
 
   // Instant 0ms theme switcher (Daylight Paper <-> Obsidian Lakehouse) — zero ViewTransition compositor stall!
   const handleToggleTheme = useCallback(
@@ -189,6 +195,8 @@ export function App() {
           ensureDeep();
           setLicenseOpen(true);
         }}
+        onOpenDocs={() => setDocsOpen(true)}
+        docsOpen={docsOpen}
         onToggleShortcutsHelp={() => setShortcutsOpen((v) => !v)}
         shortcutsOpen={shortcutsOpen}
       />
@@ -380,6 +388,16 @@ export function App() {
             ))}
           </div>
         </aside>
+      )}
+      {docsOpen && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            open={docsOpen}
+            onClose={() => setDocsOpen(false)}
+            locale={locale}
+            theme={theme}
+          />
+        </Suspense>
       )}
     </div>
   );

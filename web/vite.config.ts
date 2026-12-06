@@ -75,10 +75,21 @@ export default defineConfig({
             normalized.includes('/src/components/InteractiveOlapStage') ||
             normalized.includes('/src/engines/olapBrushPipelineEngine') ||
             normalized.includes('/src/engines/parquetIcebergEngine') ||
+            normalized.includes('/src/engines/lakehouseLivingWorld') ||
+            normalized.includes('/src/engines/lakehouseLivingRenderer') ||
             normalized.includes('/src/engine/olapHistogramCompute') ||
             normalized.includes('/src/engine/wgslShaders')
           ) {
             return 'olap-hero';
+          }
+          if (
+            normalized.includes('/src/components/ProjectDocsDrawer') ||
+            normalized.includes('/docs/01-project-overview.md') ||
+            normalized.includes('/docs/02-user-guide.md') ||
+            normalized.includes('/docs/03-tech-architecture.md') ||
+            normalized.includes('/docs/04-engineering-skills.md')
+          ) {
+            return 'project-docs';
           }
           if (
             normalized.includes('node_modules/yjs') ||

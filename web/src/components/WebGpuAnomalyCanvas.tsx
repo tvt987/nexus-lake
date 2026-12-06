@@ -493,6 +493,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
       let cachedCounts = computeVisibleCounts(initialDs, filterRef.current);
       let isDocHidden = typeof document !== 'undefined' ? document.hidden : false;
       let isStageVisible = true;
+      let isExternalBgPaused = false;
       const reducedMotionQuery =
         typeof window !== 'undefined' && typeof window.matchMedia === 'function'
           ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -504,7 +505,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
       reducedMotionQuery?.addEventListener?.('change', onReducedMotionChange);
 
       const renderFrame = (nowMs: number) => {
-        if (disposed || !shouldRunRafLoop(isDocHidden, isStageVisible, false)) {
+        if (disposed || !shouldRunRafLoop(isDocHidden, isStageVisible, false, isExternalBgPaused)) {
           rafId = 0;
           return;
         }
@@ -679,7 +680,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 
       const syncLoopState = () => {
         if (disposed) return;
-        if (shouldRunRafLoop(isDocHidden, isStageVisible, false)) {
+        if (shouldRunRafLoop(isDocHidden, isStageVisible, false, isExternalBgPaused)) {
           if (!rafId) {
             lastFrameMs = 0;
             rafId = requestAnimationFrame(renderFrame);
@@ -699,6 +700,20 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
       };
       document.addEventListener('visibilitychange', onVisibilityChange);
 
+      const onExternalBgPause = (ev: Event) => {
+        const detail = (ev as CustomEvent).detail;
+        if (typeof detail === 'boolean') {
+          isExternalBgPaused = detail;
+        } else if (detail && typeof detail === 'object') {
+          const obj = detail as { paused?: unknown; pause?: unknown };
+          isExternalBgPaused = Boolean(obj.paused ?? obj.pause);
+        } else {
+          isExternalBgPaused = false;
+        }
+        syncLoopState();
+      };
+      window.addEventListener('tvt:pause-bg-webgl', onExternalBgPause);
+
       const intersectionObserver =
         typeof IntersectionObserver !== 'undefined'
           ? new IntersectionObserver(
@@ -713,6 +728,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 
       cleanupListeners = () => {
         document.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('tvt:pause-bg-webgl', onExternalBgPause);
         intersectionObserver?.disconnect();
         reducedMotionQuery?.removeEventListener?.('change', onReducedMotionChange);
       };

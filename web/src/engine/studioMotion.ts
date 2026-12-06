@@ -29,8 +29,9 @@ export function shouldRunRafLoop(
   isDocumentHidden: boolean,
   isIntersecting: boolean,
   isUserPaused: boolean = false,
+  isExternalBgPaused: boolean = false,
 ): boolean {
-  return !isDocumentHidden && isIntersecting && !isUserPaused;
+  return !isDocumentHidden && isIntersecting && !isUserPaused && !isExternalBgPaused;
 }
 
 export interface FpsTelemetrySample {
