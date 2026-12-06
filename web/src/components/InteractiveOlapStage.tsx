@@ -3356,7 +3356,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
             className="w-full h-full block"
           />
 
-          {/* Semi-Opaque Architectural HUD Pill (Rule 11: ZERO backdrop-blur!) */}
+          {/* Semi-Opaque Architectural HUD Pill (Rule 11: ZERO!) */}
           {stageMode === 'scatter2d' && (
             <div className="hidden sm:flex absolute top-[60px] left-3 pointer-events-none flex-wrap items-center gap-1.5">
               <div
