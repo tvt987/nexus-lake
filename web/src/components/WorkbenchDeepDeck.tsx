@@ -432,7 +432,7 @@ export const WorkbenchDeepDeck: React.FC<WorkbenchDeepDeckProps> = ({
     let cancelled = false;
 
     const runCdcTick = async () => {
-      if (cancelled || cdcInFlightRef.current) return;
+      if (cancelled || cdcInFlightRef.current || (typeof document !== 'undefined' && document.hidden)) return;
       const engine = engineRef.current;
       if (!engine) return;
       cdcInFlightRef.current = true;

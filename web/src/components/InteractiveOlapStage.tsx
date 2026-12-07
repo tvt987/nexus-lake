@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -24,6 +32,8 @@ import {
   ShieldCheck,
   Sparkles,
   SquareDashedMousePointer,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -90,6 +100,11 @@ import {
   hitTestControlDeckStation,
   type LivingStageGeometry,
 } from '../engines/lakehouseLivingRenderer';
+import {
+  createLakehouseAudioFoley,
+  getSoundPillCopy,
+  type LakehouseAudioFoleyController,
+} from '../engines/lakehouseAudioFoley';
 import type { Locale, ThemeMode } from '../types/lakehouse';
 
 export interface InteractiveOlapStageProps {
@@ -410,17 +425,51 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
   const [livingPhase, setLivingPhase] = useState<LivingActivityPhaseId>('stream_ingest');
   const [livingAutoCycle, setLivingAutoCycle] = useState<boolean>(true);
 
+  // Wave 19H Opt-In Procedural Web Audio Lakehouse OLAP Foley (muted by default; 0 AudioContext until click)
+  const audioFoleyRef = useRef<LakehouseAudioFoleyController | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
+
+  useEffect(() => {
+    const controller = createLakehouseAudioFoley({
+      bindWindowListeners: true,
+      initialPhase: livingWorldRef.current.phase,
+    });
+    audioFoleyRef.current = controller;
+    controller.setPauseReason('stagePaused', pausedRef.current);
+    return () => {
+      controller.dispose();
+      audioFoleyRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    audioFoleyRef.current?.setPauseReason('stagePaused', isPaused);
+  }, [isPaused]);
+
+  const handleToggleSound = useCallback(() => {
+    const controller = audioFoleyRef.current;
+    if (!controller) return;
+    const nextEnabled = controller.toggle();
+    setSoundEnabled(nextEnabled);
+  }, []);
+
   const handleSelectLivingPhase = useCallback((phase: LivingActivityPhaseId) => {
     setLivingWorldPhase(livingWorldRef.current, phase, true);
-    setLivingPhase(phase);
-    setLivingAutoCycle(false);
+    audioFoleyRef.current?.playPhaseTransition(phase);
     requestRepaintRef.current?.();
+    startTransition(() => {
+      setLivingPhase(phase);
+      setLivingAutoCycle(false);
+    });
   }, []);
 
   const handleToggleLivingAutoCycle = useCallback(() => {
     const next = toggleLivingWorldAutoCycle(livingWorldRef.current);
-    setLivingAutoCycle(next);
+    audioFoleyRef.current?.playSimdScanTick(0.85);
     requestRepaintRef.current?.();
+    startTransition(() => {
+      setLivingAutoCycle(next);
+    });
   }, []);
 
   // 100K-Row Deterministic Spatial Index (zero-GC ref-held)
@@ -458,6 +507,13 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     ),
   );
 
+  // Wave 19H: Defer non-urgent heavy OLAP / Parquet / Iceberg / 500K-row derivations for <16ms INP
+  const deferredActiveBox = useDeferredValue(activeBox);
+  const deferredActivePolygon = useDeferredValue(activePolygon);
+  const deferredIndexVersion = useDeferredValue(indexVersion);
+  const deferredIcebergPairIdx = useDeferredValue(icebergPairIdx);
+  const deferredZScoreThreshold = useDeferredValue(zScoreThreshold);
+
   // Event-driven Wave 12 500K-Row WebGPU / CPU-Vector OLAP Binning (NEVER inside rAF!)
   useEffect(() => {
     let cancelled = false;
@@ -470,54 +526,57 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         minVal: 0,
         maxVal: MAX_OLAP_LATENCY_MS,
         binCount: 64,
-        zThreshold: zScoreThreshold,
+        zThreshold: deferredZScoreThreshold,
         preferWebGpu: detected.backend === 'webgpu',
       });
       if (cancelled) return;
-      setHistogram500k(res);
-      setComputeBadge(res.badgeLabel);
+      startTransition(() => {
+        setHistogram500k(res);
+        setComputeBadge(res.badgeLabel);
+      });
     };
     void runCompute();
     return () => {
       cancelled = true;
     };
-  }, [zScoreThreshold]);
+  }, [deferredZScoreThreshold]);
 
-  // Recalculate selection whenever box, polygon, or discrete dataset/CDC version changes
+  // Recalculate selection whenever deferred box, polygon, or discrete dataset/CDC version changes
   useEffect(() => {
     const idx = indexRef.current;
     if (!idx) return;
-    if (activePolygon && activePolygon.length >= 3) {
-      setSelectionResult(queryOlapPolygonLasso(idx, activePolygon, { updateMask: true }));
-    } else if (activeBox) {
-      setSelectionResult(queryOlapLassoBox(idx, activeBox, { updateMask: true }));
+    if (deferredActivePolygon && deferredActivePolygon.length >= 3) {
+      const res = queryOlapPolygonLasso(idx, deferredActivePolygon, { updateMask: true });
+      startTransition(() => setSelectionResult(res));
+    } else if (deferredActiveBox) {
+      const res = queryOlapLassoBox(idx, deferredActiveBox, { updateMask: true });
+      startTransition(() => setSelectionResult(res));
     } else {
       idx.selectedMask.fill(0, 0, idx.count);
-      setSelectionResult(
-        queryOlapLassoBox(
-          idx,
-          {
-            minLatencyMs: 0,
-            maxLatencyMs: MAX_OLAP_LATENCY_MS,
-            minRevenueUsd: 0,
-            maxRevenueUsd: MAX_OLAP_REVENUE_USD,
-            label: 'Full Lakehouse View',
-          },
-          { updateMask: false },
-        ),
+      const res = queryOlapLassoBox(
+        idx,
+        {
+          minLatencyMs: 0,
+          maxLatencyMs: MAX_OLAP_LATENCY_MS,
+          minRevenueUsd: 0,
+          maxRevenueUsd: MAX_OLAP_REVENUE_USD,
+          label: 'Full Lakehouse View',
+        },
+        { updateMask: false },
       );
+      startTransition(() => setSelectionResult(res));
     }
-  }, [activeBox, activePolygon, indexVersion]);
+  }, [deferredActiveBox, deferredActivePolygon, deferredIndexVersion]);
 
   const clusterBeacons = useMemo(
     () => computeOlapClusterBeacons(indexRef.current!),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [indexVersion],
+    [deferredIndexVersion],
   );
 
   const effectiveSqlBox = useMemo<OlapLassoBox>(() => {
-    if (activeBox) return activeBox;
-    if (activePolygon && activePolygon.length >= 3) return selectionResult.box;
+    if (deferredActiveBox) return deferredActiveBox;
+    if (deferredActivePolygon && deferredActivePolygon.length >= 3) return selectionResult.box;
     return {
       minLatencyMs: 0,
       maxLatencyMs: MAX_OLAP_LATENCY_MS,
@@ -525,7 +584,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       maxRevenueUsd: MAX_OLAP_REVENUE_USD,
       label: 'Full Gold Lakehouse',
     };
-  }, [activeBox, activePolygon, selectionResult.box]);
+  }, [deferredActiveBox, deferredActivePolygon, selectionResult.box]);
 
   const compiledSql = useMemo(() => compileBrushToSql(effectiveSqlBox), [effectiveSqlBox]);
 
@@ -548,65 +607,85 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
 
   const icebergDiff = useMemo(() => {
     const fromSnap = DEFAULT_ICEBERG_SNAPSHOTS[0];
-    const toSnap = DEFAULT_ICEBERG_SNAPSHOTS[icebergPairIdx === 0 ? 1 : 2];
+    const toSnap = DEFAULT_ICEBERG_SNAPSHOTS[deferredIcebergPairIdx === 0 ? 1 : 2];
     return computeIcebergSnapshotDiff(fromSnap, toSnap);
-  }, [icebergPairIdx]);
+  }, [deferredIcebergPairIdx]);
 
   // Discrete Actions: Surge Kafka CDC (+10K/s) & Inject Schema Drift (dbt Gate)
   const handleToggleSurge = useCallback(() => {
     const idx = indexRef.current;
-    setPipeline((prev) => {
-      const nextMode = prev.streamingMode === 'SURGE' ? 'STEADY' : 'SURGE';
-      const toggled: MedallionPipelineState = { ...prev, streamingMode: nextMode };
-      if (nextMode === 'SURGE' && idx) {
-        const immediate = stepMedallionCdcPipeline(toggled, idx, {
-          tickMs: 650,
-          maxPointsAppendedPerTick: 520,
-        });
-        pipelineRef.current = immediate.nextState;
-        setIndexVersion((v) => v + 1);
-        return immediate.nextState;
-      }
-      pipelineRef.current = toggled;
-      return toggled;
+    const willSurge = pipelineRef.current.streamingMode !== 'SURGE';
+    if (willSurge) {
+      audioFoleyRef.current?.playSimdScanTick(1.15);
+    }
+    startTransition(() => {
+      setPipeline((prev) => {
+        const nextMode = prev.streamingMode === 'SURGE' ? 'STEADY' : 'SURGE';
+        const toggled: MedallionPipelineState = { ...prev, streamingMode: nextMode };
+        if (nextMode === 'SURGE' && idx) {
+          const immediate = stepMedallionCdcPipeline(toggled, idx, {
+            tickMs: 650,
+            maxPointsAppendedPerTick: 520,
+          });
+          pipelineRef.current = immediate.nextState;
+          setIndexVersion((v) => v + 1);
+          return immediate.nextState;
+        }
+        pipelineRef.current = toggled;
+        return toggled;
+      });
     });
   }, []);
 
   const handleToggleSchemaDrift = useCallback(() => {
     const idx = indexRef.current;
-    setPipeline((prev) => {
-      const nextDrift = !prev.schemaDriftActive;
-      const toggled: MedallionPipelineState = {
-        ...prev,
-        schemaDriftActive: nextDrift,
-        dbtGateStatus: nextDrift ? 'INTERCEPTING_DRIFT' : 'PASSING',
-        activeDriftAlerts: nextDrift ? prev.activeDriftAlerts : [],
-      };
-      if (nextDrift && idx) {
-        const immediate = stepMedallionCdcPipeline(toggled, idx, {
-          tickMs: 650,
-          maxPointsAppendedPerTick: 220,
-        });
-        pipelineRef.current = immediate.nextState;
-        setIndexVersion((v) => v + 1);
-        return immediate.nextState;
-      }
-      pipelineRef.current = toggled;
-      return toggled;
+    const willDrift = !pipelineRef.current.schemaDriftActive;
+    if (willDrift) {
+      audioFoleyRef.current?.playAnomalyPulse('critical');
+    } else {
+      audioFoleyRef.current?.playSimdScanTick(0.8);
+    }
+    startTransition(() => {
+      setPipeline((prev) => {
+        const nextDrift = !prev.schemaDriftActive;
+        const toggled: MedallionPipelineState = {
+          ...prev,
+          schemaDriftActive: nextDrift,
+          dbtGateStatus: nextDrift ? 'INTERCEPTING_DRIFT' : 'PASSING',
+          activeDriftAlerts: nextDrift ? prev.activeDriftAlerts : [],
+        };
+        if (nextDrift && idx) {
+          const immediate = stepMedallionCdcPipeline(toggled, idx, {
+            tickMs: 650,
+            maxPointsAppendedPerTick: 220,
+          });
+          pipelineRef.current = immediate.nextState;
+          setIndexVersion((v) => v + 1);
+          return immediate.nextState;
+        }
+        pipelineRef.current = toggled;
+        return toggled;
+      });
     });
   }, []);
 
   const handleApplyPreset = useCallback((box: OlapLassoBox) => {
-    setSelectedBinIdx(null);
-    setActivePolygon(null);
-    setActiveBox(box);
+    audioFoleyRef.current?.playSimdScanTick(0.95);
+    startTransition(() => {
+      setSelectedBinIdx(null);
+      setActivePolygon(null);
+      setActiveBox(box);
+    });
   }, []);
 
   const handleClearBrush = useCallback(() => {
-    setSelectedBinIdx(null);
-    setActiveBox(null);
-    setActivePolygon(null);
-    setDragBrush(null);
+    audioFoleyRef.current?.playSimdScanTick(0.65);
+    startTransition(() => {
+      setSelectedBinIdx(null);
+      setActiveBox(null);
+      setActivePolygon(null);
+      setDragBrush(null);
+    });
   }, []);
 
   const handleZoomStep = useCallback((delta: number) => {
@@ -619,12 +698,14 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
 
   const handleCopySql = useCallback(() => {
     void navigator.clipboard?.writeText(compiledSql.sql);
+    audioFoleyRef.current?.playSimdScanTick(0.8);
     setCopiedSql(true);
     window.setTimeout(() => setCopiedSql(false), 1600);
   }, [compiledSql.sql]);
 
   const handleDispatchToEditor = useCallback(() => {
     const label = activeBox?.label || (activePolygon ? 'Freehand Lasso Cluster' : 'Gold OLAP Cohort');
+    audioFoleyRef.current?.playQueryCommit();
     onRunSqlInNotebook(compiledSql.sql, `Brush-to-SQL: ${label}`);
     setDispatchedNotice(true);
     window.setTimeout(() => setDispatchedNotice(false), 1800);
@@ -2554,6 +2635,8 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
       }
     };
 
+    let lastSimdTickAudioMs = 0;
+
     const paintStage = (now: number, advanceClock: boolean) => {
       scatterRebakedThisFrame = false;
       const workStart = performance.now();
@@ -2571,7 +2654,15 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
           isDrift: pipelineRef.current.schemaDriftActive,
         });
         if (phaseAdvanced) {
-          setLivingPhase(livingWorldRef.current.phase);
+          const nextPhase = livingWorldRef.current.phase;
+          audioFoleyRef.current?.playPhaseTransition(nextPhase);
+          startTransition(() => setLivingPhase(nextPhase));
+        } else if (
+          livingWorldRef.current.phase === 'subms_query' &&
+          now - lastSimdTickAudioMs >= 360
+        ) {
+          lastSimdTickAudioMs = now;
+          audioFoleyRef.current?.playSimdScanTick(0.65);
         }
       }
 
@@ -2610,7 +2701,9 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     };
 
     requestRepaintRef.current = () => {
-      if (!disposed) paintStage(performance.now(), false);
+      if (!disposed && !isDocHidden && !isExternalBgPaused) {
+        paintStage(performance.now(), false);
+      }
     };
 
     const scheduleNext = () => {
@@ -2667,7 +2760,10 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         }
         lastTs = 0;
         perfClock.reset();
-        paintStage(performance.now(), false);
+        // Zero CPU/GPU draw when tab hidden or Docs drawer open (tvt:pause-bg-webgl)
+        if (!isDocHidden && !isExternalBgPaused && isStageVisible) {
+          paintStage(performance.now(), false);
+        }
         setFpsPill(formatFpsTelemetry(0, 0, true));
       }
     };
@@ -2797,14 +2893,17 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
           const binIdx = Math.floor(frac * 64);
           const binMinLat = Math.max(0, Math.round((binIdx / 64) * MAX_OLAP_LATENCY_MS - 35));
           const binMaxLat = Math.min(MAX_OLAP_LATENCY_MS, Math.round(((binIdx + 1) / 64) * MAX_OLAP_LATENCY_MS + 35));
-          setSelectedBinIdx(binIdx);
-          setActivePolygon(null);
-          setActiveBox({
-            minLatencyMs: binMinLat,
-            maxLatencyMs: binMaxLat,
-            minRevenueUsd: 0,
-            maxRevenueUsd: MAX_OLAP_REVENUE_USD,
-            label: `Histogram Bin #${binIdx + 1} (${binMinLat}-${binMaxLat}ms)`,
+          audioFoleyRef.current?.playSimdScanTick(0.95);
+          startTransition(() => {
+            setSelectedBinIdx(binIdx);
+            setActivePolygon(null);
+            setActiveBox({
+              minLatencyMs: binMinLat,
+              maxLatencyMs: binMaxLat,
+              minRevenueUsd: 0,
+              maxRevenueUsd: MAX_OLAP_REVENUE_USD,
+              label: `Histogram Bin #${binIdx + 1} (${binMinLat}-${binMaxLat}ms)`,
+            });
           });
           return;
         }
@@ -2817,14 +2916,17 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         const r = Math.max(0, Math.min(3, Math.floor(((py - prunY) / gridH) * 4)));
         const rg = DEFAULT_PARQUET_ROW_GROUPS[r * 4 + c];
         if (rg) {
-          setSelectedBinIdx(null);
-          setActivePolygon(null);
-          setActiveBox({
-            minLatencyMs: rg.minLatencyMs,
-            maxLatencyMs: rg.maxLatencyMs,
-            minRevenueUsd: rg.minRevenueUsd,
-            maxRevenueUsd: rg.maxRevenueUsd,
-            label: `Parquet ${rg.id} Zone-Map`,
+          audioFoleyRef.current?.playSimdScanTick(0.95);
+          startTransition(() => {
+            setSelectedBinIdx(null);
+            setActivePolygon(null);
+            setActiveBox({
+              minLatencyMs: rg.minLatencyMs,
+              maxLatencyMs: rg.maxLatencyMs,
+              minRevenueUsd: rg.minRevenueUsd,
+              maxRevenueUsd: rg.maxRevenueUsd,
+              label: `Parquet ${rg.id} Zone-Map`,
+            });
           });
         }
         return;
@@ -2843,9 +2945,12 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
     } else if (stageMode === 'cube3d') {
       const hit = findNearestBeacon(px, py, w, h);
       if (hit) {
-        setSelectedBeaconId(hit.id);
-        setActivePolygon(null);
-        setActiveBox(hit.presetBox);
+        audioFoleyRef.current?.playSimdScanTick(0.95);
+        startTransition(() => {
+          setSelectedBeaconId(hit.id);
+          setActivePolygon(null);
+          setActiveBox(hit.presetBox);
+        });
         return;
       }
       e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -2862,18 +2967,22 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         const r = Math.max(0, Math.min(rows - 1, Math.floor(((py - 100) / Math.max(1, topBandH - 46)) * rows)));
         const rg = DEFAULT_PARQUET_ROW_GROUPS[r * cols + c];
         if (rg) {
-          setActivePolygon(null);
-          setActiveBox({
-            minLatencyMs: rg.minLatencyMs,
-            maxLatencyMs: rg.maxLatencyMs,
-            minRevenueUsd: rg.minRevenueUsd,
-            maxRevenueUsd: rg.maxRevenueUsd,
-            label: `Parquet ${rg.id} Zone-Map`,
+          audioFoleyRef.current?.playSimdScanTick(0.95);
+          startTransition(() => {
+            setActivePolygon(null);
+            setActiveBox({
+              minLatencyMs: rg.minLatencyMs,
+              maxLatencyMs: rg.maxLatencyMs,
+              minRevenueUsd: rg.minRevenueUsd,
+              maxRevenueUsd: rg.maxRevenueUsd,
+              label: `Parquet ${rg.id} Zone-Map`,
+            });
           });
         }
       } else if (py > 66 + topBandH && u > 0.5) {
         // Click Iceberg Time-Travel card to toggle snapshot diff v1->v2 vs v1->v3
-        setIcebergPairIdx((prev) => (prev === 0 ? 1 : 0));
+        audioFoleyRef.current?.playSimdScanTick(0.85);
+        startTransition(() => setIcebergPairIdx((prev) => (prev === 0 ? 1 : 0)));
       }
     } else if (stageMode === 'medallion') {
       if (v > 0.58) setSelectedStageNode('dlq');
@@ -2929,23 +3038,29 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
         if (du > 0.014 && dv > 0.014) {
           const pA = uvToDomain(dragBrush.startU, dragBrush.startV, isCompact, showRightHud);
           const pB = uvToDomain(u, v, isCompact, showRightHud);
-          setSelectedBinIdx(null);
-          setActivePolygon(null);
-          setActiveBox({
-            minLatencyMs: Math.min(pA.latencyMs, pB.latencyMs),
-            maxLatencyMs: Math.max(pA.latencyMs, pB.latencyMs),
-            minRevenueUsd: Math.min(pA.revenueUsd, pB.revenueUsd),
-            maxRevenueUsd: Math.max(pA.revenueUsd, pB.revenueUsd),
-            label: 'Custom Lasso Brush',
+          audioFoleyRef.current?.playSimdScanTick(1.0);
+          startTransition(() => {
+            setSelectedBinIdx(null);
+            setActivePolygon(null);
+            setActiveBox({
+              minLatencyMs: Math.min(pA.latencyMs, pB.latencyMs),
+              maxLatencyMs: Math.max(pA.latencyMs, pB.latencyMs),
+              minRevenueUsd: Math.min(pA.revenueUsd, pB.revenueUsd),
+              maxRevenueUsd: Math.max(pA.revenueUsd, pB.revenueUsd),
+              label: 'Custom Lasso Brush',
+            });
           });
         }
       } else if (dragBrush.polygonUv.length >= 4) {
         const polyDomain = dragBrush.polygonUv.map((pt) =>
           uvToDomain(pt.u, pt.v, isCompact, showRightHud),
         );
-        setSelectedBinIdx(null);
-        setActiveBox(null);
-        setActivePolygon(polyDomain);
+        audioFoleyRef.current?.playSimdScanTick(1.0);
+        startTransition(() => {
+          setSelectedBinIdx(null);
+          setActiveBox(null);
+          setActivePolygon(polyDomain);
+        });
       }
       setDragBrush(null);
     } else if (stageMode === 'cube3d' && orbitDragRef.current.active) {
@@ -2966,6 +3081,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
 
   const hasCustomBrush = Boolean(activeBox || (activePolygon && activePolygon.length >= 3));
   const totalPointsNow = indexRef.current?.count ?? 100_000;
+  const soundPill = getSoundPillCopy(locale, soundEnabled);
 
   return (
     <section
@@ -3026,6 +3142,28 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
                   : 'PAUSE'}
             </span>
           </button>
+
+          {/* Wave 19H Opt-In Procedural Web Audio Lakehouse OLAP Foley Pill (Muted by default) */}
+          <button
+            type="button"
+            data-testid="olap-sound-toggle"
+            aria-pressed={soundEnabled}
+            aria-label={soundPill.ariaLabel}
+            title={soundPill.title}
+            onClick={handleToggleSound}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono-tech text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              soundEnabled
+                ? 'bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan)]/60 text-[var(--accent-cyan)]'
+                : 'bg-[var(--bg-inset)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <VolumeX className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{soundPill.label}</span>
+          </button>
         </div>
 
         {/* 4-Way Persistent Canvas Mode Switcher */}
@@ -3066,7 +3204,7 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
                 role="tab"
                 aria-selected={active}
                 data-testid={`olap-mode-${id}`}
-                onClick={() => setStageMode(id)}
+                onClick={() => startTransition(() => setStageMode(id))}
                 className={`px-2 py-1 rounded-[5px] font-mono-tech text-[10px] font-semibold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                   active
                     ? 'bg-[var(--accent-signal)] text-white shadow-sm'
@@ -3397,7 +3535,10 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
                 <button
                   type="button"
                   data-testid="iceberg-diff-toggle"
-                  onClick={() => setIcebergPairIdx((p) => (p === 0 ? 1 : 0))}
+                  onClick={() => {
+                    audioFoleyRef.current?.playSimdScanTick(0.85);
+                    startTransition(() => setIcebergPairIdx((p) => (p === 0 ? 1 : 0)));
+                  }}
                   className="px-2 py-0.5 rounded font-mono-tech text-[10px] font-semibold bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 cursor-pointer"
                 >
                   Iceberg Diff: {icebergPairIdx === 0 ? 'v1 -> v2 (+50K)' : 'v1 -> v3 (+75K)'}
@@ -3405,7 +3546,10 @@ export const InteractiveOlapStage: React.FC<InteractiveOlapStageProps> = ({
                 <button
                   type="button"
                   data-testid="zscore-threshold-toggle"
-                  onClick={() => setZScoreThreshold((z) => (z === 2.5 ? 2.0 : 2.5))}
+                  onClick={() => {
+                    audioFoleyRef.current?.playSimdScanTick(0.9);
+                    startTransition(() => setZScoreThreshold((z) => (z === 2.5 ? 2.0 : 2.5)));
+                  }}
                   className="px-2 py-0.5 rounded font-mono-tech text-[10px] font-semibold bg-slate-900 border border-slate-700 text-cyan-300 cursor-pointer"
                 >
                   Z-Score &gt;= {zScoreThreshold.toFixed(1)}

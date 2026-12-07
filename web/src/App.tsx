@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, startTransition, useCallback, useEffect, useState } from 'react';
 import {
   BookMarked,
   Database,
@@ -76,13 +76,15 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDeepReady(true), 220);
+    const timer = window.setTimeout(() => {
+      startTransition(() => setDeepReady(true));
+    }, 220);
     return () => window.clearTimeout(timer);
   }, []);
 
   // Ensure workbench-deep mounts immediately if user opens sidebar/cmd/license before +220ms
   const ensureDeep = useCallback(() => {
-    setDeepReady(true);
+    startTransition(() => setDeepReady(true));
   }, []);
 
   const handleMetaSync = useCallback(
@@ -116,8 +118,10 @@ export function App() {
           const nextTab = WORKSPACE_TAB_ORDER[action.index];
           if (nextTab) {
             e.preventDefault();
-            setDeepReady(true);
-            setActiveTab(nextTab);
+            startTransition(() => {
+              setDeepReady(true);
+              setActiveTab(nextTab);
+            });
           }
           break;
         }
@@ -127,11 +131,11 @@ export function App() {
           break;
         case 'reset_view':
           e.preventDefault();
-          setStageResetTick((n) => n + 1);
+          startTransition(() => setStageResetTick((n) => n + 1));
           break;
         case 'toggle_locale':
           e.preventDefault();
-          setLocale((l) => (l === 'en' ? 'vi' : 'en'));
+          startTransition(() => setLocale((l) => (l === 'en' ? 'vi' : 'en')));
           break;
         case 'toggle_help':
           e.preventDefault();
@@ -168,25 +172,31 @@ export function App() {
         copy={copy}
         activeTab={activeTab}
         onTabChange={(tab) => {
-          ensureDeep();
-          setActiveTab(tab);
+          startTransition(() => {
+            setDeepReady(true);
+            setActiveTab(tab);
+          });
         }}
         engine={engineBackend}
         rowScale={rowScale}
         isLoadingScale={isLoadingScale}
         onRowScaleChange={(r) => {
-          ensureDeep();
-          setRowScale(r);
+          startTransition(() => {
+            setDeepReady(true);
+            setRowScale(r);
+          });
         }}
         cdcTelemetry={cdcTelemetry}
         onToggleCdcStream={() => {
-          ensureDeep();
-          setCdcToggleSignal((n) => n + 1);
+          startTransition(() => {
+            setDeepReady(true);
+            setCdcToggleSignal((n) => n + 1);
+          });
         }}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         locale={locale}
-        onToggleLocale={() => setLocale((l) => (l === 'en' ? 'vi' : 'en'))}
+        onToggleLocale={() => startTransition(() => setLocale((l) => (l === 'en' ? 'vi' : 'en')))}
         onOpenCommandPalette={() => {
           ensureDeep();
           setCmdOpen(true);
@@ -310,9 +320,11 @@ export function App() {
               onTogglePause={() => setStagePaused((p) => !p)}
               resetSignal={stageResetTick}
               onRunSqlInNotebook={(brushSql, title) => {
-                ensureDeep();
-                setActiveTab('workbench');
-                setPendingBrushDispatch({ id: Date.now(), sql: brushSql, title });
+                startTransition(() => {
+                  setDeepReady(true);
+                  setActiveTab('workbench');
+                  setPendingBrushDispatch({ id: Date.now(), sql: brushSql, title });
+                });
               }}
             />
           </Suspense>

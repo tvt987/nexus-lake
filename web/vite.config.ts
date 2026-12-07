@@ -46,6 +46,25 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 1800,
+    modulePreload: {
+      resolveDependencies(_filename, deps, context) {
+        return deps.filter((dep) => {
+          if (
+            dep.includes('project-docs') ||
+            dep.includes('workbench-deep') ||
+            dep.includes('vendor-duckdb') ||
+            dep.includes('vendor-arrow') ||
+            dep.includes('vendor-table')
+          ) {
+            return false;
+          }
+          if (context?.hostType === 'html' && dep.includes('olap-hero')) {
+            return false;
+          }
+          return true;
+        });
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -53,6 +72,7 @@ export default defineConfig({
           if (
             normalized.includes('preload-helper') ||
             normalized.includes('commonjsHelpers') ||
+            normalized.includes('/src/engine/studioMotion') ||
             normalized.includes('node_modules/react/') ||
             normalized.includes('node_modules/react-dom/') ||
             normalized.includes('node_modules/scheduler/')
@@ -77,6 +97,7 @@ export default defineConfig({
             normalized.includes('/src/engines/parquetIcebergEngine') ||
             normalized.includes('/src/engines/lakehouseLivingWorld') ||
             normalized.includes('/src/engines/lakehouseLivingRenderer') ||
+            normalized.includes('/src/engines/lakehouseAudioFoley') ||
             normalized.includes('/src/engine/olapHistogramCompute') ||
             normalized.includes('/src/engine/wgslShaders')
           ) {

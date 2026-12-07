@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Code2,
   Cpu,
@@ -185,6 +185,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
   }
 
   const [compileNonce, setCompileNonce] = useState(0);
+  const requestDrawRef = useRef<(() => void) | null>(null);
 
   // Active UV rect (either while dragging or locked)
   const activeUvRect = useMemo(() => {
@@ -203,21 +204,31 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
     return lockedUvRect;
   }, [dragRect, lockedUvRect]);
 
+  // Wave 19H: Defer heavy 100K-500K cluster evaluation so sliders & lasso drags stay <16ms INP
+  const deferredFilter = useDeferredValue(filter);
+  const deferredActiveUvRect = useDeferredValue(activeUvRect);
+  const deferredDataset = useDeferredValue(dataset);
+
   const brushMetrics = useMemo(() => {
-    if (!activeUvRect) return null;
+    if (!deferredActiveUvRect) return null;
     const bounds = screenRectToBrushBounds(
-      activeUvRect.u1,
-      activeUvRect.v1,
-      activeUvRect.u2,
-      activeUvRect.v2,
-      filter,
+      deferredActiveUvRect.u1,
+      deferredActiveUvRect.v1,
+      deferredActiveUvRect.u2,
+      deferredActiveUvRect.v2,
+      deferredFilter,
     );
-    return evaluateBrushedCluster(dataset, bounds, filter);
-  }, [activeUvRect, dataset, filter]);
+    return evaluateBrushedCluster(deferredDataset, bounds, deferredFilter);
+  }, [deferredActiveUvRect, deferredDataset, deferredFilter]);
 
   useEffect(() => {
     onBrushChange?.(brushMetrics?.bounds ?? null);
   }, [brushMetrics, onBrushChange]);
+
+  // Trigger single demand-driven GPU repaint on filter/theme/dataset updates (0Hz idle CPU/GPU!)
+  useEffect(() => {
+    requestDrawRef.current?.();
+  }, [filter, theme, dataset]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -315,6 +326,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
             syncCanvasSize();
+            requestDrawRef.current?.();
           })
         : null;
     resizeObserver?.observe(canvas);
@@ -505,8 +517,8 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
       reducedMotionQuery?.addEventListener?.('change', onReducedMotionChange);
 
       const renderFrame = (nowMs: number) => {
+        rafId = 0;
         if (disposed || !shouldRunRafLoop(isDocHidden, isStageVisible, false, isExternalBgPaused)) {
-          rafId = 0;
           return;
         }
         const dtSec = lastFrameMs === 0 ? 0 : Math.min((nowMs - lastFrameMs) / 1000, 0.05);
@@ -520,7 +532,6 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 
         const renderHash = `${datasetVersionRef.current}|${f.riskThreshold}|${f.regionMask}|${f.timeWindowPct}|${f.yAxisMode}|${f.pointSize}|${isDark}|${canvas.width}x${canvas.height}`;
         if (renderHash === lastRenderHash) {
-          rafId = requestAnimationFrame(renderFrame);
           return;
         }
         lastRenderHash = renderHash;
@@ -674,8 +685,6 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
         if (frameMsRef.current) {
           frameMsRef.current.textContent = `${frameTimeMs.toFixed(1)}ms`;
         }
-
-        rafId = requestAnimationFrame(renderFrame);
       };
 
       const syncLoopState = () => {
@@ -693,6 +702,8 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
           lastFrameMs = 0;
         }
       };
+
+      requestDrawRef.current = syncLoopState;
 
       const onVisibilityChange = () => {
         isDocHidden = document.hidden;
@@ -751,6 +762,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
 
     return () => {
       disposed = true;
+      requestDrawRef.current = null;
       cancelAnimationFrame(rafId);
       cleanupListeners?.();
       resizeObserver?.disconnect();
@@ -771,9 +783,11 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
   }, [compileNonce, computeSource, renderSource]);
 
   const toggleRegionBit = (bitIndex: number) => {
-    setFilter((prev) => {
-      const nextMask = prev.regionMask ^ (1 << bitIndex);
-      return { ...prev, regionMask: nextMask === 0 ? 1 << bitIndex : nextMask };
+    startTransition(() => {
+      setFilter((prev) => {
+        const nextMask = prev.regionMask ^ (1 << bitIndex);
+        return { ...prev, regionMask: nextMask === 0 ? 1 << bitIndex : nextMask };
+      });
     });
   };
 
@@ -873,7 +887,7 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
           <button
             type="button"
             data-testid="wgsl-inspector-toggle"
-            onClick={() => setShowInspector((s) => !s)}
+            onClick={() => startTransition(() => setShowInspector((s) => !s))}
             className={`px-2 py-1 rounded border font-mono-tech text-[10px] flex items-center gap-1 transition-colors cursor-pointer ${
               showInspector
                 ? 'border-[var(--accent-signal)] bg-[var(--accent-signal-soft)] text-[var(--accent-signal)]'
@@ -963,10 +977,12 @@ export const WebGpuAnomalyCanvas: React.FC<WebGpuAnomalyCanvasProps> = ({
           <button
             type="button"
             onClick={() =>
-              setFilter((prev) => ({
-                ...prev,
-                yAxisMode: prev.yAxisMode === 'risk_score' ? 'latency_ms' : 'risk_score',
-              }))
+              startTransition(() =>
+                setFilter((prev) => ({
+                  ...prev,
+                  yAxisMode: prev.yAxisMode === 'risk_score' ? 'latency_ms' : 'risk_score',
+                })),
+              )
             }
             className="px-2 py-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-mono-tech text-[9px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] shrink-0 cursor-pointer"
           >
